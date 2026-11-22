@@ -1,5 +1,3 @@
-import { getSecret } from "@/lib/settings/secret-store";
-
 const GITHUB_RELEASE =
   "https://api.github.com/repos/JuanCarlosGP/NLC/releases/tags/apk";
 const GITHUB_LATEST = "https://api.github.com/repos/JuanCarlosGP/NLC/releases/latest";
@@ -56,16 +54,9 @@ function parseRelease(payload: {
 }
 
 async function readRelease(url: string): Promise<RemoteApk | null> {
-  const token = await getSecret("nlc.github.issues-token").catch(() => null);
-  const headers: Record<string, string> = {
-    Accept: "application/vnd.github+json",
-    "User-Agent": "NLC-App",
-    "X-GitHub-Api-Version": "2022-11-28",
-  };
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
-  const response = await fetch(url, { headers });
+  const response = await fetch(url, {
+    headers: { Accept: "application/vnd.github+json" },
+  });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`GitHub HTTP ${response.status}`);
   return parseRelease((await response.json()) as { name?: string; tag_name?: string; body?: string });
