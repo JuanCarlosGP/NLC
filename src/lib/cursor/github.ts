@@ -30,6 +30,8 @@ async function publishIssue(title: string, body: string): Promise<string> {
     Accept: "application/vnd.github+json",
     Authorization: `Bearer ${token}`,
     "Content-Type": "application/json",
+    "User-Agent": "NLC-App",
+    "X-GitHub-Api-Version": "2022-11-28",
   };
   async function githubRequest(url: string, init?: RequestInit) {
     const controller = new AbortController();

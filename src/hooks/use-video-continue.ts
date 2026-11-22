@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import { useFocusEffect } from "expo-router";
 import { episodeLocation, findNextEpisode, seriesFromPath } from "@/lib/video/browse";
+import { isVideoFile } from "@/lib/video/catalog";
 import {
   loadWatchHistory,
   peekWatchHistory,
@@ -36,12 +37,15 @@ function toContinueItem(
 export function useVideoContinue() {
   const { settings, password, ready } = useSettings();
   const [rows, setRows] = useState<VideoContinueRow[]>(() =>
-    peekWatchHistory().map((last) => ({ last, next: nextCache.get(last.path) ?? null })),
+    peekWatchHistory()
+      .filter((entry) => isVideoFile(entry.path))
+      .map((last) => ({ last, next: nextCache.get(last.path) ?? null })),
   );
   const [loading, setLoading] = useState(!peekWatchHistory().length);
 
   const refresh = useCallback(async () => {
-    const history = await loadWatchHistory();
+    const rawHistory = await loadWatchHistory();
+    const history = rawHistory.filter((entry) => isVideoFile(entry.path));
     setRows(
       history.map((last) => ({
         last,

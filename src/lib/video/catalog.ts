@@ -9,7 +9,10 @@ import { listLocalVideoShows } from "@/lib/local/local-video";
 import { extOf, toWebDavPath } from "@/lib/nas/webdav";
 
 const SKIP_DIRS = new Set(["storyboards", "@eadir", "#recycle", "#snapshot", ".trash", "lost+found"]);
-const VIDEO_EXT = new Set(["mp4", "mkv", "m4v", "webm", "avi", "mov"]);
+export const VIDEO_EXT = new Set(["mp4", "mkv", "m4v", "webm", "avi", "mov"]);
+export function isVideoFile(path: string): boolean {
+  return VIDEO_EXT.has(extOf(path));
+}
 const KNOWN_TITLES: Record<string, string> = {
   onepiece: "One Piece",
 };

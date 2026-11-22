@@ -19,6 +19,7 @@ import { bindDeviceVideo, deviceVideoActive, markDeviceEnded } from "@/lib/bridg
 import { usePlayer } from "@/lib/player/player-context";
 import { useSettings } from "@/lib/settings/settings-context";
 import { episodeLocation, inspectFolder, seriesFromPath, toVideoEpisode } from "@/lib/video/browse";
+import { isVideoFile } from "@/lib/video/catalog";
 import { decodeVideoId, episodeStreamUrl } from "@/lib/video/onepiece";
 import { useWatchOrientation } from "@/lib/video/use-watch-orientation";
 import {
@@ -431,7 +432,7 @@ export default function WatchScreen() {
   }, [nextEpisode]);
 
   useEffect(() => {
-    if (!current) return;
+    if (!current || !isVideoFile(current.path)) return;
     const location = episodeLocation(current.path);
     const series = seriesFromPath(current.path);
     void markWatching({
