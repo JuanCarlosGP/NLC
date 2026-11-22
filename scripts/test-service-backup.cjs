@@ -39,7 +39,7 @@ const originalLoad = Module._load;
 Module._load = function (request, parent, ...rest) {
   if (request.startsWith(".") && parent?.filename) {
     const absolute = path.resolve(path.dirname(parent.filename), request);
-    if (absolute === root + "/src/lib/service-backup/native")
+    if (path.normalize(absolute) === path.normalize(path.join(root, "src/lib/service-backup/native")))
       request = "@/lib/service-backup/native";
   }
   const stubs = {

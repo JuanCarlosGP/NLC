@@ -65,8 +65,11 @@ export function createMediaSession(driver: MediaDriver) {
  }); }
  function toPhone(revision?: number) { return serialize(async () => { assertRevision(revision); await activate({ ...state, owner: "phone" }); }); }
  function reportBrowser(clientId: string, revision: number, sequence: number, position: number, duration: number, playing: boolean, ended = false) {
-  if (state.owner !== clientId || state.revision !== revision || sequence <= progressSeq || ![position, duration].every(value => typeof value === "number" && Number.isFinite(value) && value >= 0)) return false;
-  lastBrowserReport = now(); progressSeq = sequence; update({ currentTime: position, duration, playing }); if (ended) void next(1); return true;
+  if (state.owner !== clientId || ![position, duration].every(value => typeof value === "number" && Number.isFinite(value) && value >= 0)) return false;
+  if (!ended && (state.revision !== revision || sequence <= progressSeq)) return false;
+  lastBrowserReport = now(); progressSeq = Math.max(progressSeq, sequence); update({ currentTime: position, duration, playing });
+  if (ended && !ending) { ending = true; void next(1).finally(() => { ending = false; }); }
+  return true;
  }
  function expireBrowser() { if (!preparing && state.owner !== "phone" && state.playing && now() - lastBrowserReport > 12000) update({ playing: false }, true); }
  function remapTrack(before:string,after:Track,reload=false) {return serialize(async()=>{

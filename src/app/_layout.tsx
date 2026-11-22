@@ -130,7 +130,6 @@ export default function RootLayout() {
         <SpotifyProvider>
           <FavoritesProvider>
             <PlayerProvider>
-              <MediaDestination />
               <PlayerUiProvider>
                 <TrackActionsProvider>
                 <VideoActionsProvider>
@@ -270,9 +269,11 @@ function WorkspaceChrome({ children }: { children: ReactNode }) {
 
   return (
     <>
+      {!desktop && <MediaDestination />}
       <View style={styles.workspace} {...(showWorkspace ? densityData("desktop-workspace") : {})}>
         {showWorkspace && <DesktopSidebar />}
         <View style={styles.workspaceBody}>
+          {showWorkspace && <MediaDestination />}
           {showWorkspace && <DesktopToolbar />}
           {children}
           {showWorkspace && <DesktopPlayer />}

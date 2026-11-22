@@ -328,12 +328,36 @@ html[data-nlc-theme="geist-pixel"] .nlc-settings-header h1 { font-weight: 400; }
   gap: 6px;
   color: var(--nlc-color-inkSoft);
 }
+.nlc-volume-btn {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.nlc-volume-btn:hover:not(:disabled) {
+  color: var(--nlc-color-ink);
+  background: var(--nlc-color-sheetHover);
+}
+.nlc-volume-btn:disabled {
+  cursor: default;
+  opacity: .5;
+}
 .nlc-player-volume input[type="range"] {
-  width: 78px;
+  width: 100px;
   cursor: pointer;
 }
 .nlc-player-volume:has(input:disabled) { opacity: .5; }
 .nlc-player-volume input:disabled { cursor: default; }
+[data-nlc-ui="desktop-workspace"] [data-nlc-ui="sheet"] {
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.45);
+}
 .nlc-sidebar :focus-visible,
 .nlc-desktop-toolbar :focus-visible,
 .nlc-desktop-player :focus-visible {

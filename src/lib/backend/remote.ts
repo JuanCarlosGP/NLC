@@ -34,7 +34,8 @@ export async function bootstrap(force = false): Promise<Bootstrap> {
       const response = await fetch("/api/v1/bootstrap", { cache: "no-store" }); if (!response.ok) throw new Error("Sin conexión con el móvil. Tu borrador se conserva.");
       const value: Bootstrap = await response.json();
       const build = document.querySelector('meta[name="nlc-web-bundle"]')?.getAttribute("content");
-      if (value.protocol !== 1 || build && build !== value.bundleId) { update({ stale: true }); throw new BackendError(426, "Recarga la interfaz para continuar"); }
+      const isDev = typeof __DEV__ !== "undefined" && Boolean(__DEV__);
+      if (value.protocol !== 1 || (!isDev && build && build !== value.bundleId)) { update({ stale: true }); throw new BackendError(426, "Recarga la interfaz para continuar"); }
       setPhoneClock(value.clock, value.timeZone);
       const recovered = !state.connected;
       update({ connected: true, bootstrap: value, error: null });

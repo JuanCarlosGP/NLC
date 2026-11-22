@@ -109,6 +109,8 @@ export default function LibraryScreen() {
   useThemeId();
   const { zone } = useZone();
   if (zone === "health") return <WeightScreen />;
+  if (zone === "focus") return <FocusBoard />;
+  if (zone === "wealth") return <WealthCatalog />;
   return <ExistingLibraryScreen />;
 }
 
@@ -351,9 +353,6 @@ function ExistingLibraryScreen() {
   useThemeId();
     return grid ? <Grid>{children}</Grid> : <View>{children}</View>;
   }
-
-  if (zone === "focus") return <FocusBoard />;
-  if (zone === "wealth") return <WealthCatalog />;
 
   return (
     <>

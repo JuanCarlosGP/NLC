@@ -1,8 +1,9 @@
 import { Link, usePathname, useRouter } from "expo-router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
-  ArrowLeft, ChevronRight, Home, Library, ListMusic, MessageCircle,
-  Pause, Play, Search, Settings, SkipBack, SkipForward,
+  ArrowLeft, Bug, ChevronRight, Clapperboard, HeartPulse, Home,
+  Library, ListMusic, MessageCircle, Mic, Pause, Play,
+  Search, Settings, SkipBack, SkipForward, SquareCheck, Wallet,
 } from "lucide-react-native";
 import { Cover } from "@/components/ui/cover";
 import { DesktopVolume } from "@/components/layout/desktop-volume";
@@ -23,8 +24,17 @@ const routes = [
   { href: "/settings", label: "chrome.settings", icon: Settings },
 ] as const;
 
+const ZONE_LIBRARY_ICONS: Record<AppZone, typeof Library> = {
+  music: Library,
+  podcast: Mic,
+  video: Clapperboard,
+  focus: SquareCheck,
+  wealth: Wallet,
+  health: HeartPulse,
+};
+
 const routeZones: Partial<Record<string, AppZone>> = {
-  music: "music", album: "music", artist: "music",
+  music: "music", album: "music", artist: "music", queue: "music",
   podcasts: "podcast", video: "video",
   health: "health", wealth: "wealth",
   focus: "focus", projects: "focus", project: "focus", task: "focus",
@@ -45,8 +55,11 @@ function useWorkspaceRoute() {
     : section === "search" ? "/search"
     : !section || section === "index" ? "/" : undefined;
   const libraryLabel = activeZone === "health" ? "health.records"
-    : activeZone === "wealth" ? "chrome.ledger" : "chrome.library";
-  const activeLabel = activeHref === "/library" ? libraryLabel
+    : activeZone === "wealth" ? "chrome.ledger"
+    : activeZone === "focus" ? "chrome.board"
+    : "chrome.library";
+  const activeLabel = section === "queue" ? "player.queueTitle"
+    : activeHref === "/library" ? libraryLabel
     : routes.find(({ href }) => href === activeHref)?.label;
   return { pathname, routeZone, activeZone, activeHref, activeLabel, libraryLabel };
 }
@@ -68,27 +81,30 @@ export function DesktopSidebar() {
     <aside className="nlc-sidebar">
       <Link href="/" asChild>
         <a className="nlc-sidebar-brand" aria-label={`NLC · ${t("chrome.home")}`}>
-          <span className="nlc-sidebar-mark" aria-hidden={true}><Library size={17} /></span>
+          <span className="nlc-sidebar-mark" aria-hidden={true}><Bug size={17} /></span>
           NLC
         </a>
       </Link>
       <nav className="nlc-sidebar-nav" aria-label={t("chrome.navigation")}>
-        {routes.map(({ href, label, icon: Icon }) => (
-          <Link
-            key={href}
-            href={href}
-            asChild
-            onPress={() => { if (routeZone) setZone(routeZone); }}
-          >
-            <a className="nlc-sidebar-item" aria-current={activeHref === href ? "page" : undefined}>
-              <Icon size={17} aria-hidden={true} />
-              <span>{t(href === "/library" ? libraryLabel : label)}</span>
-              {href === "/settings" && updatePending && (
-                <span className="nlc-sidebar-badge" aria-label={t("chrome.novelty")} />
-              )}
-            </a>
-          </Link>
-        ))}
+        {routes.map(({ href, label, icon: DefaultIcon }) => {
+          const Icon = href === "/library" ? (ZONE_LIBRARY_ICONS[activeZone] ?? DefaultIcon) : DefaultIcon;
+          return (
+            <Link
+              key={href}
+              href={href}
+              asChild
+              onPress={() => { if (routeZone) setZone(routeZone); }}
+            >
+              <a className="nlc-sidebar-item" aria-current={activeHref === href ? "page" : undefined}>
+                <Icon size={17} aria-hidden={true} />
+                <span>{t(href === "/library" ? libraryLabel : label)}</span>
+                {href === "/settings" && updatePending && (
+                  <span className="nlc-sidebar-badge" aria-label={t("chrome.novelty")} />
+                )}
+              </a>
+            </Link>
+          );
+        })}
         <button
           type="button"
           className="nlc-sidebar-item"
@@ -153,27 +169,83 @@ export function DesktopToolbar() {
 }
 
 export function DesktopPlayer() {
+  const router = useRouter();
+  const pathname = usePathname();
   const { t } = useI18n();
   const { current, currentTime, duration, playing, togglePlay, prev, next, seek } = useNowPlaying();
-  const { openNowPlaying } = usePlayerUi();
   const cover = useTrackArtwork(current);
   const [draft, setDraft] = useState<{ track: string; time: number } | null>(null);
+  const committedSeekRef = useRef<{ track: string; time: number; until: number } | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    function onKeyDown(e: KeyboardEvent) {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.code === "Space") {
+        e.preventDefault();
+        void togglePlay();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [togglePlay]);
+
   if (!current) return null;
 
   const max = Number.isFinite(duration) && duration > 0 ? duration : 0;
   const draftTime = draft?.track === current.id ? draft.time : undefined;
-  const position = Math.max(0, Math.min(max, draftTime ?? (Number.isFinite(currentTime) ? currentTime : 0)));
+
+  let displayTime: number | undefined = draftTime;
+  if (displayTime === undefined && committedSeekRef.current) {
+    const pending = committedSeekRef.current;
+    const now = Date.now();
+    if (pending.track !== current.id || now > pending.until) {
+      committedSeekRef.current = null;
+    } else if (Math.abs(currentTime - pending.time) < 1.0) {
+      committedSeekRef.current = null;
+    } else {
+      displayTime = pending.time;
+    }
+  }
+  if (displayTime === undefined) {
+    displayTime = Number.isFinite(currentTime) ? currentTime : 0;
+  }
+
+  const position = Math.max(0, Math.min(max, displayTime));
   const playLabel = t(playing ? "common.pause" : "common.play");
 
   function commitSeek() {
-    if (draftTime === undefined) return;
+    if (!current || draftTime === undefined) return;
+    const target = draftTime;
+    committedSeekRef.current = {
+      track: current.id,
+      time: target,
+      until: Date.now() + 1200,
+    };
     setDraft(null);
-    void seek(position);
+    void seek(target);
+  }
+
+  function handleQueueClick() {
+    if (pathname === "/queue") {
+      if (router.canGoBack()) router.back();
+      else router.push("/");
+    } else {
+      router.push("/queue");
+    }
   }
 
   return (
     <footer className="nlc-desktop-player" aria-label={t("player.playback")}>
-      <button type="button" className="nlc-player-track" onClick={openNowPlaying}>
+      <button type="button" className="nlc-player-track" onClick={handleQueueClick}>
         <Cover id={current.id} label={current.title} uri={cover} size={40} radius={6} />
         <span>
           <strong>{current.title}</strong>
@@ -202,6 +274,9 @@ export function DesktopPlayer() {
             step={0.1}
             value={position}
             disabled={!max}
+            onPointerDown={(event) => {
+              try { event.currentTarget.setPointerCapture?.(event.pointerId); } catch {}
+            }}
             onChange={(event) => setDraft({ track: current.id, time: event.currentTarget.valueAsNumber })}
             onPointerUp={commitSeek}
             onPointerCancel={() => setDraft(null)}
@@ -213,9 +288,14 @@ export function DesktopPlayer() {
       </div>
       <div className="nlc-player-actions">
         <DesktopVolume />
-        <button type="button" className="nlc-sidebar-item" onClick={openNowPlaying}>
+        <button
+          type="button"
+          className="nlc-sidebar-item"
+          aria-current={pathname === "/queue" ? "page" : undefined}
+          onClick={handleQueueClick}
+        >
           <ListMusic size={17} aria-hidden={true} />
-          <span>{t("player.queue")}</span>
+          <span>{t("player.queueButton")}</span>
         </button>
       </div>
     </footer>

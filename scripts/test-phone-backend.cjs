@@ -11,7 +11,7 @@ Module._load = function(request, parent, main) {
   if (require("../src/lib/backend/transaction-scope.ts").inBackendTransaction()) return fn();
   database.exec("BEGIN IMMEDIATE"); try { const result = await fn(); database.exec("COMMIT"); return result; } catch (error) { database.exec("ROLLBACK"); throw error; }
  } };
- if (request === "./native-module" && parent.filename.includes("/backend/")) return { publishWebEvent: event => events.push(event) };
+ if (request === "./native-module" && /[/\\]backend[/\\]/.test(parent.filename)) return { publishWebEvent: event => events.push(event) };
  if (request.startsWith("@/")) request = path.join(__dirname, "../src", request.slice(2));
  return original.call(this, request, parent, main);
 };

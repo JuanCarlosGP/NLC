@@ -45,6 +45,8 @@ export default function HomeScreen() {
   useThemeId();
   const { zone } = useZone();
   if (zone === "health") return <HealthHome />;
+  if (zone === "wealth") return <WealthHome />;
+  if (zone === "focus") return <FocusHome />;
   return <ExistingHomeScreen />;
 }
 
@@ -62,8 +64,6 @@ function ExistingHomeScreen() {
   const grid = viewMode === "grid";
   const podcast = zone === "podcast";
   const video = zone === "video";
-  const focus = zone === "focus";
-  const wealth = zone === "wealth";
   const albums = podcast ? podcastAlbums : musicAlbums;
 
   useFocusEffect(
@@ -213,9 +213,6 @@ function ExistingHomeScreen() {
     } else if (sort === "added") next.sort((a, b) => (b.year ?? 0) - (a.year ?? 0));
     return next;
   }, [moreAlbums, podcast, sort, sortedRecents]);
-
-  if (wealth) return <WealthHome />;
-  if (focus) return <FocusHome />;
 
   return (
     <>

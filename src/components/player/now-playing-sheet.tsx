@@ -27,6 +27,8 @@ export function NowPlayingSheet() {
   const { t } = useI18n();
   const dock = useDock();
 
+  if (dock?.enabled === false) return null;
+
   return (
     <BottomSheet
       open={nowPlayingOpen}

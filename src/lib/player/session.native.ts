@@ -39,7 +39,10 @@ export const mediaSession = createMediaSession({
   await setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: true, interruptionMode: "doNotMix", interruptionModeAndroid: "doNotMix" });
   const track = state.queue[state.index]; const uri = await getLocalUri(track.id); const source = uri || await createMusicSource(settings, password).streamUrl(track.id);
   const player = createAudioPlayer(source, { updateInterval: 250 });
-  const subscription = player.addListener("playbackStatusUpdate", value => report(value.currentTime, value.duration, value.playing, value.didJustFinish));
+  const subscription = player.addListener("playbackStatusUpdate", value => {
+    const isEnded = Boolean(value.didJustFinish || (!value.playing && value.duration > 0 && value.currentTime >= value.duration - 0.4));
+    report(value.currentTime, value.duration, value.playing, isEnded);
+  });
   const skip = (player as any).addListener("lockScreenSkip", (value: { direction: string }) => { void serialize(()=>mediaSession.next(value.direction === "previous" ? -1 : 1)).catch(()=>{}); });
   try { await waitReady(() => player.isLoaded, () => player.currentStatus.playbackState === "error"); } catch (error) { subscription.remove(); skip.remove(); player.remove(); throw error; }
   void serialize(async()=>{await assertWriteAvailable();await pushRecent(track);}).catch(()=>{});
@@ -74,7 +77,7 @@ bindGlobalDevicePlayer(query => serialize(async () => {
 setInterval(() => mediaSession.expireBrowser(), 2000);
 
 import { knownTrack, knownTracks } from "@/lib/backend/known-media.native";
-import { knownVideo } from "@/lib/backend/video.native";
+import { resolveVideoFile } from "@/lib/backend/video.native";
 const tuiQueues=new Map<string,{stage:string;part:number;tracks:import("@/lib/nas/types").Track[];expires:number}>();
 async function handleTuiWebMedia(query:Record<string,string>):Promise<Record<string,unknown>> {
  const client=query.client;if(!/^[a-zA-Z0-9_-]{16,80}$/.test(client||""))throw new Error("invalid_client");
@@ -92,13 +95,16 @@ async function handleTuiWebMedia(query:Record<string,string>):Promise<Record<str
  if(op==="prepare") {
   const id=query.id||"", position=Number(query.position||0);if(!Number.isFinite(position)||position<0)throw new Error("invalid_position");
   let selection;
-  if(id.startsWith("video:")) {const path=decodeVideoId(id.slice(6));if(!await knownVideo(path)) {const {discoverTuiVideo}=await import("@/lib/backend/video.native");await discoverTuiVideo(path);}selection={videoPath:path,position};}
+  if (id.startsWith("video:")) {
+    const videoPath = await resolveVideoFile(decodeVideoId(id.slice(6)));
+    selection = { videoPath, position };
+  }
   else {const track=await knownTrack(id), current=mediaSession.getSnapshot(),staged=tuiQueues.get(client),queue=staged&&staged.expires>Date.now()?staged.tracks:current.queue,index=queue.findIndex(item=>item.id===track.id);selection={queue:index>=0?queue:[track],index:Math.max(0,index),position};tuiQueues.delete(client);}
   return {ok:true,...mediaSession.prepareSelection(client,query.lease,selection)};
  }
  if(op==="confirm")return {ok:true,state:await mediaSession.confirmTransfer(client,query.lease)};
  if(op==="control") {const state=mediaSession.getSnapshot();if(state.owner!==client)return {ok:true,state};if(!["pause","toggle","seek"].includes(query.method))throw new Error("unknown_media_control");await mediaSession.control(query.method,query.method==="seek"?Number(query.position):undefined,Number(query.revision));return {ok:true,state:mediaSession.getSnapshot()};}
- if(op==="progress") {await reportRemotePlayback(client,Number(query.revision),Number(query.sequence),Number(query.position),Number(query.duration),query.playing==="1",false);return {ok:true};}
+ if(op==="progress") {await reportRemotePlayback(client,Number(query.revision),Number(query.sequence),Number(query.position),Number(query.duration),query.playing==="1",query.ended==="1");return {ok:true};}
  throw new Error("unknown_media_control");
 }
 

@@ -334,6 +334,8 @@ const styles = createStyles(() => ({
     borderRightWidth: 1,
     overflow: "hidden",
     width: "100%",
+    maxWidth: 680,
+    alignSelf: "center",
     flexDirection: "column",
   },
   handleWrap: {

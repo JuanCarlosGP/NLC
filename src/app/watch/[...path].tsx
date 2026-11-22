@@ -1,5 +1,6 @@
 import { ControlledVideo } from "@/components/player/controlled-video";
 import { remoteEnabled, PHONE_ONLY } from "@/lib/backend/profile";
+import { BackendError } from "@/lib/backend/protocol";
 import { Platform } from "react-native";
 import { useThemeId } from "@/lib/appearance/use-theme-id";
 import { createStyles } from "@/lib/appearance/density";
@@ -13,6 +14,7 @@ import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-na
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChevronLeft, RotateCw, SkipForward } from "lucide-react-native";
 import type { PlayableSource } from "@/lib/nas/types";
+import { toWebDavPath } from "@/lib/nas/webdav";
 import { bindDeviceVideo, deviceVideoActive, markDeviceEnded } from "@/lib/bridge/device-player";
 import { usePlayer } from "@/lib/player/player-context";
 import { useSettings } from "@/lib/settings/settings-context";
@@ -265,13 +267,30 @@ export default function WatchScreen() {
 
   const initialPath = useMemo(() => {
     if (!pathSegments.length) return "";
-    // Expo Router already decodes route params. A literal % in a local filename must remain intact.
-    return `/${pathSegments.join("/")}`;
+    let path = `/${pathSegments.join("/")}`;
+    try {
+      while (path.includes("%25") || path.includes("%2F") || path.includes("%2f")) {
+        const next = decodeURIComponent(path);
+        if (next === path) break;
+        path = next;
+      }
+    } catch {}
+    return remoteEnabled ? toWebDavPath(path) : path;
   }, [pathSegments]);
 
   const arcPath = useMemo(() => {
     const raw = Array.isArray(params.arc) ? params.arc[0] : params.arc;
-    return raw ? decodeVideoId(raw) : "";
+    if (!raw) return "";
+    let decoded = raw;
+    try {
+      while (decoded.includes("%25") || decoded.includes("%2F") || decoded.includes("%2f")) {
+        const next = decodeURIComponent(decoded);
+        if (next === decoded) break;
+        decoded = next;
+      }
+    } catch {}
+    if (!decoded.startsWith("/")) decoded = `/${decoded}`;
+    return remoteEnabled ? toWebDavPath(decoded) : decoded;
   }, [params.arc]);
 
   const arcTitle = useMemo(() => {
@@ -331,11 +350,12 @@ export default function WatchScreen() {
   }, [pause]);
 
   useEffect(() => {
-    void loadWatchHistory();
+    void loadWatchHistory().catch(() => {});
   }, []);
 
   useEffect(() => {
     let cancelled = false;
+    setBootError(null);
     void (async () => {
       if (!arcPath) {
         if (initialPath) {
@@ -357,13 +377,42 @@ export default function WatchScreen() {
         const listing = await inspectFolder(settings, password, arcPath);
         if (cancelled) return;
         const list = listing.episodes.map(toVideoEpisode);
-        setEpisodes(list);
-        const fromPath = list.findIndex((ep) => ep.path === initialPath);
-        if (fromPath >= 0) setIndex(fromPath);
+        const requestedPath = toWebDavPath(initialPath);
+        const fromPath = list.findIndex((ep) => toWebDavPath(ep.path) === requestedPath);
+        if (initialPath && fromPath < 0) {
+          const fallbackEpisode: VideoEpisode = {
+            id: encodeURIComponent(initialPath),
+            path: initialPath,
+            number: Number(initialPath.match(/(\d+)(?:\.\w+)?$/)?.[1] ?? 0),
+            title: t("watch.episode"),
+            arcPath: arcPath || "",
+          };
+          setEpisodes([fallbackEpisode, ...list]);
+          setIndex(0);
+        } else {
+          setEpisodes(list);
+          if (fromPath >= 0) setIndex(fromPath);
+        }
         setReady(true);
       } catch (err) {
         if (cancelled) return;
-        setBootError(err instanceof Error ? err.message : t("watch.openEpisodeError"));
+        if (initialPath) {
+          setEpisodes([
+            {
+              id: encodeURIComponent(initialPath),
+              path: initialPath,
+              number: Number(initialPath.match(/(\d+)(?:\.\w+)?$/)?.[1] ?? 0),
+              title: t("watch.episode"),
+              arcPath: arcPath || "",
+            },
+          ]);
+          setIndex(0);
+          setReady(true);
+          return;
+        }
+        setEpisodes([]);
+        const missingFolder = err instanceof BackendError && err.message === "unknown_video_folder";
+        setBootError(err instanceof Error && !missingFolder ? err.message : t("watch.openEpisodeError"));
         setReady(true);
       }
     })();
@@ -397,10 +446,10 @@ export default function WatchScreen() {
       sagaTitle: location.sagaTitle,
       positionSec: startAt,
       durationSec: 0,
-    });
+    }).catch(() => {});
   }, [current, startAt]);
 
-  const resumeAt = current && current.path === initialPath ? startAt : 0;
+  const resumeAt = current && toWebDavPath(current.path) === toWebDavPath(initialPath) ? startAt : 0;
   const videoReady = Boolean(ready && current && videoSource && videoSource.path === current.path);
   const showChrome = !videoReady || chromeVisible || Boolean(bootError);
 
@@ -498,7 +547,7 @@ export default function WatchScreen() {
           </PlayerBoundary>
         )}
       </View>
-      {videoReady && !showChrome ? (
+      {Platform.OS !== "web" && videoReady && !showChrome ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t("watch.showControls")}
