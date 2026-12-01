@@ -2,8 +2,8 @@ import { Link, usePathname, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft, Bug, ChevronRight, Clapperboard, HeartPulse, Home,
-  Library, ListMusic, MessageCircle, Mic, Pause, Play,
-  Search, Settings, SkipBack, SkipForward, SquareCheck, Wallet,
+  Library, ListMusic, MessageCircle, Mic, Pause, Play, Repeat, Repeat1,
+  Search, Settings, Shuffle, SkipBack, SkipForward, SquareCheck, Wallet,
 } from "lucide-react-native";
 import { Cover } from "@/components/ui/cover";
 import { DesktopVolume } from "@/components/layout/desktop-volume";
@@ -172,7 +172,7 @@ export function DesktopPlayer() {
   const router = useRouter();
   const pathname = usePathname();
   const { t } = useI18n();
-  const { current, currentTime, duration, playing, togglePlay, prev, next, seek } = useNowPlaying();
+  const { current, currentTime, duration, playing, shuffle, repeat, togglePlay, toggleShuffle, cycleRepeat, prev, next, seek } = useNowPlaying();
   const cover = useTrackArtwork(current);
   const [draft, setDraft] = useState<{ track: string; time: number } | null>(null);
   const committedSeekRef = useRef<{ track: string; time: number; until: number } | null>(null);
@@ -221,6 +221,9 @@ export function DesktopPlayer() {
 
   const position = Math.max(0, Math.min(max, displayTime));
   const playLabel = t(playing ? "common.pause" : "common.play");
+  const shuffleLabel = t(shuffle ? "chrome.shuffleOff" : "chrome.shuffle");
+  const repeatLabel = t(repeat === "one" ? "chrome.repeatOne" : repeat === "all" ? "chrome.repeatAll" : "chrome.repeat");
+  const RepeatIcon = repeat === "one" ? Repeat1 : Repeat;
 
   function commitSeek() {
     if (!current || draftTime === undefined) return;
@@ -254,6 +257,9 @@ export function DesktopPlayer() {
       </button>
       <div className="nlc-player-transport">
         <div className="nlc-player-buttons">
+          <button type="button" className="nlc-desktop-icon" aria-pressed={shuffle} aria-label={shuffleLabel} title={shuffleLabel} onClick={() => void toggleShuffle().catch(() => {})}>
+            <Shuffle size={17} aria-hidden={true} />
+          </button>
           <button type="button" className="nlc-desktop-icon" aria-label={t("chrome.previousTrack")} title={t("chrome.previousTrack")} onClick={() => void prev()}>
             <SkipBack size={17} fill="currentColor" aria-hidden={true} />
           </button>
@@ -262,6 +268,9 @@ export function DesktopPlayer() {
           </button>
           <button type="button" className="nlc-desktop-icon" aria-label={t("chrome.nextTrack")} title={t("chrome.nextTrack")} onClick={() => void next()}>
             <SkipForward size={17} fill="currentColor" aria-hidden={true} />
+          </button>
+          <button type="button" className="nlc-desktop-icon" aria-pressed={repeat !== "off"} aria-label={repeatLabel} title={repeatLabel} onClick={() => void cycleRepeat().catch(() => {})}>
+            <RepeatIcon size={17} aria-hidden={true} />
           </button>
         </div>
         <div className="nlc-player-timeline">

@@ -7,7 +7,7 @@ import type { CatalogDb } from "@/lib/db/types";
 import { localDemoEnabled } from "@/lib/dev/local-demo";
 
 const DB_NAME = localDemoEnabled ? "nlc-local-demo.db" : "nlc-catalog.db";
-const SCHEMA_VERSION = "12";
+const SCHEMA_VERSION = "13";
 
 let opened: Promise<CatalogDb> | null = null;
 

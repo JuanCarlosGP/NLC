@@ -61,6 +61,13 @@ CREATE TABLE IF NOT EXISTS favorites (
   track_id TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS track_listens (
+  track_id TEXT PRIMARY KEY NOT NULL,
+  plays INTEGER NOT NULL DEFAULT 0,
+  last_played_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS track_listens_plays ON track_listens(plays DESC, last_played_at DESC);
+
 CREATE TABLE IF NOT EXISTS playlists (
   id TEXT PRIMARY KEY NOT NULL,
   kind TEXT NOT NULL,

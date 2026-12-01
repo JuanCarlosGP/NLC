@@ -67,6 +67,7 @@ async function cleanGhostTracks(db: CatalogDb): Promise<void> {
       await db.runAsync("DELETE FROM artists WHERE id NOT IN (SELECT DISTINCT artist_id FROM tracks)");
       await db.runAsync("DELETE FROM recents WHERE track_id NOT IN (SELECT id FROM tracks)");
       await db.runAsync("DELETE FROM favorites WHERE track_id NOT IN (SELECT id FROM tracks)");
+      await db.runAsync("DELETE FROM track_listens WHERE track_id NOT IN (SELECT id FROM tracks)");
     });
   } catch (error) {
     console.warn("cleanGhostTracks error:", error);
@@ -235,6 +236,7 @@ export async function replaceLibrary(index: WebDavIndex, sizes?: Map<string, num
     await db.runAsync("DELETE FROM artists WHERE id NOT IN (SELECT DISTINCT artist_id FROM tracks)");
     await db.runAsync("DELETE FROM recents WHERE track_id NOT IN (SELECT id FROM tracks)");
     await db.runAsync("DELETE FROM favorites WHERE track_id NOT IN (SELECT id FROM tracks)");
+    await db.runAsync("DELETE FROM track_listens WHERE track_id NOT IN (SELECT id FROM tracks)");
     await db.runAsync(
       "INSERT OR REPLACE INTO meta (key, value) VALUES ('last_scan_at', ?)",
       String(index.scannedAt || Date.now()),
@@ -525,6 +527,30 @@ export async function pushRecent(track: Track): Promise<Track[]> {
   const next = [track, ...current].slice(0, 20);
   await replaceRecents(next);
   return next;
+}
+
+const recentListens = new Map<string, number>();
+
+export async function noteListen(track: Track): Promise<void> {
+  if (!track?.id || isPodcastTrack(track)) return;
+  const now = Date.now();
+  if (now - (recentListens.get(track.id) ?? 0) < 1500) return;
+  recentListens.set(track.id, now);
+  const db = await ready();
+  await db.runAsync(
+    `INSERT INTO track_listens (track_id, plays, last_played_at) VALUES (?, 1, ?)
+     ON CONFLICT(track_id) DO UPDATE SET plays = plays + 1, last_played_at = excluded.last_played_at`,
+    track.id,
+    now,
+  );
+  notifyCatalog();
+}
+
+export async function getMusicStats(): Promise<{ id: string; plays: number; lastPlayedAt: number }[]> {
+  const db = await ready();
+  return db.getAllAsync<{ id: string; plays: number; lastPlayedAt: number }>(
+    "SELECT track_id as id, plays, last_played_at as lastPlayedAt FROM track_listens WHERE plays > 0",
+  );
 }
 
 export async function removeRecent(trackId: string): Promise<Track[]> {
@@ -819,6 +845,7 @@ export async function clearLocalCopies(kind?: OfflineKind): Promise<string[]> {
   await db.runAsync("DELETE FROM artists WHERE id NOT IN (SELECT DISTINCT artist_id FROM tracks)");
   await db.runAsync("DELETE FROM recents WHERE track_id NOT IN (SELECT id FROM tracks)");
   await db.runAsync("DELETE FROM favorites WHERE track_id NOT IN (SELECT id FROM tracks)");
+  await db.runAsync("DELETE FROM track_listens WHERE track_id NOT IN (SELECT id FROM tracks)");
   notifyCatalog();
   return rows.map((row) => row.local_uri);
 }
@@ -836,6 +863,7 @@ export async function clearLocalCopy(trackId: string): Promise<string | null> {
     await db.runAsync("DELETE FROM artists WHERE id NOT IN (SELECT DISTINCT artist_id FROM tracks)");
     await db.runAsync("DELETE FROM recents WHERE track_id NOT IN (SELECT id FROM tracks)");
     await db.runAsync("DELETE FROM favorites WHERE track_id NOT IN (SELECT id FROM tracks)");
+    await db.runAsync("DELETE FROM track_listens WHERE track_id NOT IN (SELECT id FROM tracks)");
   } else {
     await db.runAsync(
       "UPDATE tracks SET local_uri = NULL, local_bytes = NULL, offline_status = 'skipped' WHERE id = ?",

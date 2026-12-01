@@ -7,7 +7,7 @@ export const EMPTY_MEDIA: MediaState = { queue: [], index: 0, kind: "audio", vid
 export function createMediaSession(driver: MediaDriver) {
  let state = { ...EMPTY_MEDIA }; let active: PreparedMedia | null = null; let queue: Promise<unknown> = Promise.resolve();
  let lastBrowserReport = 0; let preparing = 0;
- let progressSeq = -1; let ending = false; const leases = new Map<string, { revision: number; owner: string; expires: number; next?: MediaState }>();
+ let progressSeq = -1; let ending = false; let browserEnd: Promise<unknown> = Promise.resolve(); const leases = new Map<string, { revision: number; owner: string; expires: number; next?: MediaState }>();
  const listeners = new Set<() => void>(); const now = driver.now ?? Date.now;
  let persisted = 0;
  function update(patch: Partial<MediaState>, structural = false, saved = false) { state = { ...state, ...patch, revision: state.revision + (structural ? 1 : 0) }; listeners.forEach(fn => fn()); driver.changed(state); if (structural || now() - persisted > 3000) { persisted = now(); if (!saved) void driver.save({ ...state, playing: false }).catch(() => {}); } }
@@ -68,15 +68,16 @@ export function createMediaSession(driver: MediaDriver) {
   if (state.owner !== clientId || ![position, duration].every(value => typeof value === "number" && Number.isFinite(value) && value >= 0)) return false;
   if (!ended && (state.revision !== revision || sequence <= progressSeq)) return false;
   lastBrowserReport = now(); progressSeq = Math.max(progressSeq, sequence); update({ currentTime: position, duration, playing });
-  if (ended && !ending) { ending = true; void next(1).finally(() => { ending = false; }); }
+  if (ended && !ending) { ending = true; browserEnd = next(1).finally(() => { ending = false; }); }
   return true;
  }
+ function settleBrowserEnd() { return browserEnd; }
  function expireBrowser() { if (!preparing && state.owner !== "phone" && state.playing && now() - lastBrowserReport > 12000) update({ playing: false }, true); }
  function remapTrack(before:string,after:Track,reload=false) {return serialize(async()=>{
   const current=state.queue[state.index]?.id===before;const queue=state.queue.map(track=>track.id===before?after:track);
   if(current&&reload){active?.pause();active?.dispose();active=null;update({queue,currentTime:0,duration:0,playing:false,playNonce:state.playNonce+1},true);}else update({queue},true);
  });}
  function restore(saved: Partial<MediaState>) { active?.pause(); active?.dispose(); active = null; state = { ...EMPTY_MEDIA, ...saved, playing: false, owner: "phone", revision: (saved.revision ?? 0) + 1 }; listeners.forEach(fn => fn()); driver.changed(state); }
- return { getSnapshot: () => state, getPlayer: () => active?.object, subscribe(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn); }; }, play, video, next, control, prepareTransfer, prepareSelection, confirmTransfer, toPhone, reportBrowser, expireBrowser, remapTrack, restore };
+ return { getSnapshot: () => state, getPlayer: () => active?.object, subscribe(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn); }; }, play, video, next, control, prepareTransfer, prepareSelection, confirmTransfer, toPhone, reportBrowser, settleBrowserEnd, expireBrowser, remapTrack, restore };
 }
 export type MediaSession = ReturnType<typeof createMediaSession>;

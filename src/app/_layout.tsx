@@ -270,7 +270,7 @@ function WorkspaceChrome({ children }: { children: ReactNode }) {
   return (
     <>
       {!desktop && <MediaDestination />}
-      <View style={styles.workspace} {...(showWorkspace ? densityData("desktop-workspace") : {})}>
+      <View style={styles.workspace} {...(desktop ? densityData("desktop-workspace") : {})}>
         {showWorkspace && <DesktopSidebar />}
         <View style={styles.workspaceBody}>
           {showWorkspace && <MediaDestination />}

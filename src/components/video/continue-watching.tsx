@@ -5,12 +5,20 @@ import { Text } from "@/components/ui/themed-text";
 import { useRouter } from "expo-router";
 import { Play } from "lucide-react-native";
 import { useVideoContinue } from "@/hooks/use-video-continue";
-import { watchRoute } from "@/lib/video/onepiece";
+import { parseEpisodeName, watchRoute } from "@/lib/video/onepiece";
 import { isWatchFinished, type VideoWatchEntry } from "@/lib/video/watch-history";
 import { useI18n } from "@/lib/i18n/context";
 import { triggerSelectionUiHaptic } from "@/lib/ui-haptics";
 import { colors, fonts, type } from "@/lib/theme";
 
+
+function episodeBadge(entry: VideoWatchEntry): string {
+  if (entry.number > 0 && entry.number < 99_000) return String(entry.number);
+  const file = entry.path.split("/").pop() || entry.title;
+  const parsed = parseEpisodeName(file);
+  if (parsed && parsed.number > 0 && parsed.number < 99_000) return String(parsed.number);
+  return "·";
+}
 
 function progressRatio(entry: VideoWatchEntry): number {
   if (entry.durationSec <= 0) return 0;
@@ -51,7 +59,7 @@ function ContinueCard({
       style={({ pressed }) => [styles.card, Platform.OS !== "android" && pressed ? styles.pressed : null]}
     >
       <View style={styles.badge}>
-        <Text style={styles.num}>{entry.number < 99_000 ? entry.number : "·"}</Text>
+        <Text style={styles.num}>{episodeBadge(entry)}</Text>
       </View>
       <View style={styles.meta}>
         <Text style={styles.label}>{label}</Text>

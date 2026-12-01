@@ -3,6 +3,7 @@ import { browserBackend, mediaUrl, onBackendChange, remoteState, requestId } fro
 import { remoteEnabled } from "@/lib/backend/profile";
 import { getBrowserMusicVolume } from "./browser-music-volume";
 import { EMPTY_MEDIA, type MediaState } from "./session-core";
+import { recordListen } from "@/lib/library/listens";
 import type { Track } from "@/lib/nas/types";
 
 export const playbackClientId = typeof window === "undefined" ? "web" : requestId();
@@ -27,12 +28,19 @@ function persistTarget(target: "phone" | "browser") {
 }
 
 let preferredTarget: "phone" | "browser" = getInitialTarget();
+
+export function getPlaybackTarget() {
+  return preferredTarget;
+}
 let active: HTMLMediaElement | null = null;
 let activeKey = "";
 let sequence = 0;
 let generation = 0;
 let lastReport = 0;
 let refreshing: Promise<void> | null = null;
+let refreshAgain = false;
+let arming = 0;
+let skipListenBaseline = true;
 const listeners = new Set<() => void>();
 const musicElements = new Set<HTMLMediaElement>();
 
@@ -107,6 +115,9 @@ function install(media: HTMLMediaElement, value: MediaState) {
   active = media;
   activeKey = key(value);
   sequence = 0;
+  const track = value.kind === "audio" ? value.queue[value.index] : undefined;
+  if (!skipListenBaseline && track && value.playing && value.owner === playbackClientId) recordListen(track);
+  skipListenBaseline = false;
   media.onended = () => {
     void handleEnded();
   };
@@ -126,16 +137,9 @@ async function handleEnded() {
     notify();
   }
   if (state.kind === "audio") {
-    let advanced = false;
-    if (remoteEnabled && remoteState.getSnapshot().connected) {
-      try {
-        await report(true);
-        advanced = true;
-      } catch {}
-    }
-    if (!advanced || !remoteEnabled) {
-      void mediaSession.next(1);
-    }
+    const advanced = remoteEnabled && remoteState.getSnapshot().connected && await report(true);
+    if (advanced) await refresh();
+    else void mediaSession.next(1);
   } else {
     void report(true);
   }
@@ -150,6 +154,7 @@ async function apply(next: MediaState) {
   state = next;
   notify();
   if (next.owner !== playbackClientId || (remoteEnabled && !remoteState.getSnapshot().connected)) {
+    if (active) active.loop = false;
     active?.pause();
     return;
   }
@@ -174,20 +179,29 @@ async function apply(next: MediaState) {
       return;
     }
     install(prepared, next);
-    try {
-      if (next.playing) await prepared.play();
-    } catch (playErr) {
-      console.warn("Playback autoplay deferred by browser policy", playErr);
-    }
+    if (active) active.loop = next.kind === "audio" && next.repeat === "one";
+    if (next.playing) await playElement(prepared);
   } else if (active) {
+    active.loop = next.kind === "audio" && next.repeat === "one";
     if (next.revision !== previousRevision && Math.abs(active.currentTime - next.currentTime) > 1.5) {
       try { active.currentTime = next.currentTime; } catch {}
     }
     if (next.playing && active.paused) {
-      try { await active.play(); } catch {}
+      await playElement(active);
     } else if (!next.playing && !active.paused) {
       active.pause();
     }
+  }
+}
+
+async function invokePlay(args: unknown[]): Promise<MediaState> {
+  try {
+    return await invoke<MediaState>("play", args);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (!/phone_unavailable/i.test(message)) throw error;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    return await invoke<MediaState>("play", args);
   }
 }
 
@@ -195,9 +209,24 @@ async function invoke<T>(method: string, args: unknown[] = [], write = true): Pr
   return browserBackend.invoke<T>(`playback.${method}`, args, { domain: "playback", write, atomic: false });
 }
 
+async function playElement(media: HTMLMediaElement) {
+  arming++;
+  try {
+    await media.play();
+  } catch (playErr) {
+    console.warn("Playback autoplay deferred by browser policy", playErr);
+  } finally {
+    arming--;
+  }
+}
+
 async function refresh() {
   if (!remoteEnabled) return;
-  return (refreshing ??= invoke<MediaState>("state", [state.revision], false)
+  if (refreshing) {
+    refreshAgain = true;
+    return refreshing;
+  }
+  refreshing = invoke<MediaState>("state", [state.revision], false)
     .then((next) => apply({ ...next, queue: next.queue ?? state.queue }))
     .catch((error) => {
       state = { ...state, error: String(error) };
@@ -205,20 +234,30 @@ async function refresh() {
     })
     .finally(() => {
       refreshing = null;
-    }));
+      if (refreshAgain) {
+        refreshAgain = false;
+        void refresh();
+      }
+    });
+  return refreshing;
 }
 
 async function report(ended = false) {
   const media = active;
-  if (!media || state.owner !== playbackClientId || !remoteState.getSnapshot().connected) return;
-  await invoke(
-    "progress",
-    [playbackClientId, state.revision, ++sequence, media.currentTime || 0, Number.isFinite(media.duration) ? media.duration : 0, !media.paused, ended],
-    false,
-  ).catch(() => {});
+  if (!media || state.owner !== playbackClientId || !remoteState.getSnapshot().connected) return false;
+  try {
+    return Boolean(await invoke(
+      "progress",
+      [playbackClientId, state.revision, ++sequence, media.currentTime || 0, Number.isFinite(media.duration) ? media.duration : 0, !media.paused, ended],
+      false,
+    ));
+  } catch {
+    return false;
+  }
 }
 
 async function play(queue: Track[], index = 0, owner = preferredTarget === "phone" ? "phone" : playbackClientId) {
+  skipListenBaseline = false;
   let candidate: HTMLMediaElement | null = null;
   try {
     const next = {
@@ -237,7 +276,7 @@ async function play(queue: Track[], index = 0, owner = preferredTarget === "phon
       try { await candidate.play(); } catch {}
     }
     if (remoteEnabled) {
-      const reply = await invoke<MediaState>("play", [queue.map((track) => track.id), index, owner, state.revision]);
+      const reply = await invokePlay([queue.map((track) => track.id), index, owner, state.revision]);
       if (candidate) install(candidate, reply);
       await apply(reply);
     } else {
@@ -412,6 +451,7 @@ remoteState.subscribe(() => {
 
 if (typeof window !== "undefined" && remoteEnabled) {
   setInterval(() => {
+    if (arming > 0) return;
     if (active && state.owner === playbackClientId) {
       state = {
         ...state,

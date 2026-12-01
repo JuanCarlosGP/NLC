@@ -3,7 +3,7 @@ import { watchRoute } from "@/lib/video/onepiece";
 import { useState, useSyncExternalStore } from "react";
 import { Pressable, View } from "react-native";
 import { Text } from "@/components/ui/themed-text";
-import { mediaSession, playbackClientId } from "@/lib/player/session.web";
+import { getPlaybackTarget, mediaSession } from "@/lib/player/session.web";
 import { remoteEnabled } from "@/lib/backend/profile";
 import { colors, type } from "@/lib/theme";
 import { useThemeId } from "@/lib/appearance/use-theme-id";
@@ -11,7 +11,7 @@ export function MediaDestination() {
   useThemeId();
   const router = useRouter();
   const path = usePathname();
-  const state = useSyncExternalStore(mediaSession.subscribe, mediaSession.getSnapshot, mediaSession.getSnapshot);
+  useSyncExternalStore(mediaSession.subscribe, mediaSession.getSnapshot, mediaSession.getSnapshot);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   if (!remoteEnabled) return null;
@@ -46,7 +46,7 @@ export function MediaDestination() {
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
         <Text style={[type.meta, { color: colors.muted }]}>Reproducir en:</Text>
         {(["browser", "phone"] as const).map((target) => {
-          const active = target === "phone" ? state.owner === "phone" : state.owner === playbackClientId;
+          const active = target === getPlaybackTarget();
           return (
             <Pressable
               key={target}

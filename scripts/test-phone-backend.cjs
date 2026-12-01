@@ -96,6 +96,15 @@ test("expired or superseded transfer confirmations cannot pause the current dest
  const h = playerHarness(); await h.session.play([track]); h.session.prepareTransfer("browser_1234567890123456", "expired_1234567890123456"); h.advance(); await assert.rejects(h.session.confirmTransfer("browser_1234567890123456", "expired_1234567890123456"), /expired/); assert.equal(h.prepared[0].paused, false);
  h.session.prepareTransfer("browser_1234567890123456", "stale_1234567890123456"); await h.session.control("seek", 30); await assert.rejects(h.session.confirmTransfer("browser_1234567890123456", "stale_1234567890123456"), /expired/); assert.equal(h.prepared[0].paused, false);
 });
+test("an ended browser report advances to the next queued track", async () => {
+ const h = playerHarness(); const owner = "browser_1234567890123456"; const second = { ...track, id: "track-2", title: "Next" };
+ await h.session.play([track, second], 0, owner); const revision = h.session.getSnapshot().revision;
+ assert.equal(h.session.reportBrowser(owner, revision, 3, 120, 120, false, true), true);
+ await h.session.settleBrowserEnd();
+ assert.equal(h.session.getSnapshot().index, 1);
+ assert.equal(h.session.getSnapshot().playing, true);
+ assert.equal(h.session.getSnapshot().queue[1].id, "track-2");
+});
 test("playback ignores stale browser reports and reopens a saved queue paused", async () => {
  const h = playerHarness(); const owner = "browser_1234567890123456"; await h.session.play([track], 0, owner); const revision = h.session.getSnapshot().revision;
  assert.equal(h.session.reportBrowser(owner, revision, 2, 42, 120, true), true); assert.equal(h.session.reportBrowser(owner, revision, 1, 12, 120, true), false); assert.equal(h.session.getSnapshot().currentTime, 42);

@@ -1,5 +1,5 @@
 import { useThemeId } from "@/lib/appearance/use-theme-id";
-import { createStyles } from "@/lib/appearance/density";
+import { createStyles, densityData } from "@/lib/appearance/density";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AppState, Platform, Pressable, View } from "react-native";
 import { Text, TextInput } from "@/components/ui/themed-text";
@@ -39,7 +39,7 @@ import type { ImportedPlaylist } from "@/lib/spotify/types";
 import { usePlaylistActions } from "@/lib/spotify/playlist-actions-context";
 import { triggerUiHaptic } from "@/lib/ui-haptics";
 import { useI18n } from "@/lib/i18n/context";
-import { colors, coverTint, fonts, layout } from "@/lib/theme";
+import { colors, coverTint, fonts, layout, type } from "@/lib/theme";
 
 const PAGE = 20;
 const COVER = 200;
@@ -291,9 +291,14 @@ export function ImportedEntityView({
     <View style={styles.page}>
     <TintWash
       id={playlist.id}
+      role="playlist-wash"
       from={tint}
       to={colors.void}
-      style={[styles.wash, { height: insets.top + 560 }]}
+      style={[
+        styles.wash,
+        { height: insets.top + 560 },
+        Platform.OS === "web" ? ({ "--nlc-playlist-tint": tint } as object) : null,
+      ]}
     />
     <GestureDetector gesture={scrollNative}>
     <Animated.ScrollView
@@ -323,13 +328,14 @@ export function ImportedEntityView({
         maxScroll.value = Math.max(0, height - viewportHeight.value);
       }}
     >
-    <View style={styles.wrap}>
+    <View style={styles.wrap} {...densityData("playlist-stage")}>
       <GestureDetector gesture={searchTap}>
       <Pressable
         accessibilityRole="search"
         accessibilityLabel={t("importedEntity.searchTracks")}
         onPress={focusSearch}
         style={styles.searchBox}
+        {...densityData("playlist-search")}
       >
         <Search size={16} color={colors.muted} strokeWidth={2} />
         <TextInput
@@ -356,7 +362,8 @@ export function ImportedEntityView({
         ) : null}
       </Pressable>
       </GestureDetector>
-      <View style={styles.coverWrap}>
+      <View style={styles.hero} {...densityData("playlist-hero")}>
+      <View style={styles.coverWrap} {...densityData("playlist-cover")}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t("importedEntity.options")}
@@ -368,9 +375,15 @@ export function ImportedEntityView({
         </Pressable>
       </View>
 
-      <Text style={styles.name}>{playlist.name}</Text>
+      <View style={styles.copy} {...densityData("playlist-copy")}>
+      {Platform.OS === "web" ? (
+        <Text style={type.label} {...densityData("playlist-kicker")}>
+          {t(playlist.kind === "album" ? "playlistActions.album" : "playlistActions.playlist")}
+        </Text>
+      ) : null}
+      <Text style={styles.name} {...densityData("playlist-title")}>{playlist.name}</Text>
 
-      <View style={styles.metaRow}>
+      <View style={styles.metaRow} {...densityData("playlist-meta")}>
         <Globe size={13} color={colors.muted} strokeWidth={2} />
         <Text style={styles.meta}>
           {[
@@ -385,8 +398,10 @@ export function ImportedEntityView({
             .join(" · ")}
         </Text>
       </View>
+      </View>
+      </View>
 
-      <View style={styles.actionBar}>
+      <View style={styles.actionBar} {...densityData("playlist-actions")}>
         <View style={styles.actionLeft}>
           <IconButton label={nasLabel} disabled={fetching} onPress={onNasPress}>
             {!missing.length && playable.length ? (
@@ -428,6 +443,7 @@ export function ImportedEntityView({
               styles.play,
               { opacity: !playable.length && !playingHere ? 0.4 : pressed ? 0.86 : 1 },
             ]}
+            {...densityData("playlist-play")}
           >
             {playingHere && playing ? (
               <Pause color={colors.accentText} size={28} fill={colors.accentText} />
@@ -611,6 +627,8 @@ const styles = createStyles(() => ({
     }),
   },
   wrap: { gap: 10, position: "relative" },
+  hero: { gap: 10 },
+  copy: { gap: 10 },
   wash: {
     position: "absolute",
     top: 0,

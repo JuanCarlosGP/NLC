@@ -1,7 +1,7 @@
 import { useThemeId } from "@/lib/appearance/use-theme-id";
-import { createStyles, densityData, responsiveBasis } from "@/lib/appearance/density";
+import { createStyles, densityData } from "@/lib/appearance/density";
 import { useCallback, useMemo, useState } from "react";
-import { Pressable, View } from "react-native";
+import { Platform, Pressable, View, type DimensionValue } from "react-native";
 import { Text } from "@/components/ui/themed-text";
 import { useFocusEffect, useRouter } from "expo-router";
 import { ArrowUpDown, LayoutGrid, List } from "lucide-react-native";
@@ -10,7 +10,9 @@ import { FocusHome } from "@/components/productivity/focus-home";
 import { WealthHome } from "@/components/wealth/wealth-home";
 import { LadybugMark } from "@/components/brand/ladybug-mark";
 import { ZoneSwitch } from "@/components/layout/zone-switch";
-import { HomeListSkeleton, HomeShortcutBone } from "@/components/home/home-skeleton";
+import { CoverRail } from "@/components/home/cover-rail";
+import { HomeListSkeleton } from "@/components/home/home-skeleton";
+import { MusicListens, useLibraryPlayback } from "@/components/home/music-listens";
 import { ShortcutCard } from "@/components/home/shortcut-card";
 import { AlbumRow } from "@/components/library/album-row";
 import { AlbumTile } from "@/components/library/album-tile";
@@ -26,7 +28,6 @@ import { useExitingList } from "@/hooks/use-exiting-list";
 import { useHome } from "@/hooks/use-home";
 import type { Track } from "@/lib/nas/types";
 import { isPodcastFolderName, isPodcastTrack, isSongsFolderName } from "@/lib/nas/webdav";
-import { usePlayer } from "@/lib/player/player-context";
 import { useTrackActions } from "@/lib/player/track-actions-context";
 import { usePlaylistActions } from "@/lib/spotify/playlist-actions-context";
 import { useSpotify } from "@/lib/spotify/spotify-context";
@@ -36,6 +37,7 @@ import { collateLocale } from "@/lib/i18n/runtime";
 import { useZone } from "@/lib/zone/zone-context";
 
 const SHORTCUT_SLOTS = 8;
+const coverCell: DimensionValue = Platform.OS === "web" ? "var(--nlc-cover-rail-cell, 210px)" : 168;
 
 function isGenericPodcastBucket(name: string): boolean {
   return isPodcastFolderName(name);
@@ -57,7 +59,7 @@ function ExistingHomeScreen() {
   const { recents, musicAlbums, podcastAlbums, loading, error, refresh } = useHome();
   const { playlists } = useSpotify();
   const { openPlaylistActions } = usePlaylistActions();
-  const { playTracks } = usePlayer();
+  const { playMode } = useLibraryPlayback();
   const { zone } = useZone();
   const [sortOpen, setSortOpen] = useState(false);
   const { sort, viewMode, setSort, setViewMode, ready: browseReady } = useBrowsePrefs("nlc.home.browse.v1");
@@ -240,25 +242,22 @@ function ExistingHomeScreen() {
               onLongPress={item.onLongPress}
             />
           ))}
-          {showSkeleton
-            ? Array.from({ length: Math.max(0, SHORTCUT_SLOTS - shortcuts.length) }, (_, index) => (
-                <HomeShortcutBone key={`shortcut-bone-${index}`} />
-              ))
-            : null}
         </View>
+
+        {!podcast && !video ? <MusicListens compact /> : null}
 
         {video ? <ContinueWatching /> : null}
 
         {showSkeleton ? <HomeListSkeleton grid={grid} /> : null}
 
         {!video && browseReady && (scopedRecents.length || moreAlbums.length) ? (
-          <View style={styles.sortBar}>
+          <View style={styles.sortBar} {...densityData("home-sort")}>
             <Pressable
               onPress={() => setSortOpen(true)}
               style={({ pressed }) => [styles.sortRow, { opacity: pressed ? 0.7 : 1 }]}
             >
               <ArrowUpDown size={14} color={colors.ink} strokeWidth={2} />
-              <Text style={styles.sortLabel}>{librarySortLabel(sort)}</Text>
+              <Text style={styles.sortLabel} {...densityData("home-sort-label")}>{librarySortLabel(sort)}</Text>
             </Pressable>
             <Pressable
               accessibilityLabel={grid ? t("common.viewList") : t("common.viewGrid")}
@@ -276,10 +275,13 @@ function ExistingHomeScreen() {
 
         {!video && browseReady && (sortedRecents.length || sortedAlbums.length) ? (
           grid ? (
-            <View style={styles.collection}>
-              {sortedRecents.slice(0, 6).map((track, index) => (
+            <CoverRail role="home-rail">
+              {sortedRecents.map((track) => (
                 <View key={track.id} style={styles.cell}>
-                  <HomeTrackTile track={track} onPress={() => void playTracks(sortedRecents, index)} />
+                  <HomeTrackTile
+                    track={track}
+                    onPress={() => void playMode("continue", track.id, sortedRecents)}
+                  />
                 </View>
               ))}
               {sortedAlbums.map((album) => (
@@ -291,7 +293,7 @@ function ExistingHomeScreen() {
                   />
                 </View>
               ))}
-            </View>
+            </CoverRail>
           ) : (
             <View>
               {visibleHomeTracks.map((track, index) => (
@@ -302,9 +304,7 @@ function ExistingHomeScreen() {
                   exiting={isExiting(track.id)}
                   onPress={() => {
                     if (isExiting(track.id)) return;
-                    const playIndex = sortedRecents.findIndex((item) => item.id === track.id);
-                    if (playIndex < 0) return;
-                    void playTracks(sortedRecents, playIndex);
+                    void playMode("continue", track.id, sortedRecents);
                   }}
                 />
               ))}
@@ -365,13 +365,10 @@ const styles = createStyles(() => ({
     alignItems: "center",
     justifyContent: "center",
   },
-  collection: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    marginHorizontal: -6,
-  },
   cell: {
-    width: responsiveBasis("33.333%", "media-cell"),
+    width: coverCell,
+    flexGrow: 0,
+    flexShrink: 0,
     paddingHorizontal: 6,
     paddingBottom: 18,
   },

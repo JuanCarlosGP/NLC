@@ -1,5 +1,5 @@
 import { useThemeId } from "@/lib/appearance/use-theme-id";
-import { createStyles } from "@/lib/appearance/density";
+import { createStyles, densityData } from "@/lib/appearance/density";
 import { useEffect, useRef, useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 import { Text } from "@/components/ui/themed-text";
@@ -305,7 +305,7 @@ function SortableRow({
         Platform.OS === "web" ? ({ userSelect: "none" } as object) : null,
       ]}
     >
-      <View style={[styles.row, { opacity: local || lifted ? 1 : 0.55 }]}>
+      <View style={[styles.row, { opacity: local || lifted ? 1 : 0.55 }]} {...densityData("playlist-row")}>
         <GestureDetector gesture={composed}>
           <View
             style={[

@@ -1,21 +1,12 @@
 import { useThemeId } from "@/lib/appearance/use-theme-id";
 import { createStyles } from "@/lib/appearance/density";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View, type DimensionValue } from "react-native";
+import { CoverRail } from "@/components/home/cover-rail";
 import { Bone } from "@/components/ui/skeleton";
 import { colors } from "@/lib/theme";
 
-export function HomeShortcutBone() {
-  useThemeId();
-  return (
-    <View style={styles.shortcut}>
-      <Bone style={styles.shortcutCover} />
-      <View style={styles.shortcutMeta}>
-        <Bone style={styles.shortcutTitle} />
-        <Bone style={styles.shortcutTitleShort} />
-      </View>
-    </View>
-  );
-}
+const HOME_TRACKS = 8;
+const coverCell: DimensionValue = Platform.OS === "web" ? "var(--nlc-cover-rail-cell, 210px)" : 168;
 
 export function HomeListSkeleton({ grid }: { grid: boolean }) {
   useThemeId();
@@ -26,18 +17,18 @@ export function HomeListSkeleton({ grid }: { grid: boolean }) {
         <Bone style={styles.sortIcon} />
       </View>
       {grid ? (
-        <View style={styles.collection}>
-          {Array.from({ length: 9 }, (_, index) => (
+        <CoverRail>
+          {Array.from({ length: HOME_TRACKS }, (_, index) => (
             <View key={`tile-${index}`} style={styles.cell}>
               <Bone style={styles.tileCover} />
               <Bone style={styles.tileTitle} />
               <Bone style={styles.tileSub} />
             </View>
           ))}
-        </View>
+        </CoverRail>
       ) : (
         <View>
-          {Array.from({ length: 8 }, (_, index) => (
+          {Array.from({ length: HOME_TRACKS }, (_, index) => (
             <View key={`row-${index}`} style={styles.row}>
               <Bone style={styles.rowNum} />
               <View style={styles.rowMeta}>
@@ -55,26 +46,6 @@ export function HomeListSkeleton({ grid }: { grid: boolean }) {
 
 const styles = createStyles(() => ({
   block: { gap: 18 },
-  shortcut: {
-    flexGrow: 1,
-    flexBasis: "47%",
-    maxWidth: "49%",
-    minHeight: 56,
-    flexDirection: "row",
-    alignItems: "center",
-    overflow: "hidden",
-    backgroundColor: colors.sheetRaised,
-    borderRadius: 6,
-  },
-  shortcutCover: {
-    width: 56,
-    height: 56,
-    borderRadius: 0,
-    backgroundColor: colors.sheetHover,
-  },
-  shortcutMeta: { flex: 1, paddingHorizontal: 10, gap: 6 },
-  shortcutTitle: { height: 10, width: "78%" },
-  shortcutTitleShort: { height: 8, width: "46%" },
   sortBar: {
     flexDirection: "row",
     alignItems: "center",
@@ -83,13 +54,10 @@ const styles = createStyles(() => ({
   },
   sortLabel: { height: 12, width: 92 },
   sortIcon: { width: 18, height: 18, borderRadius: 4 },
-  collection: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    marginHorizontal: -6,
-  },
   cell: {
-    width: "33.333%",
+    width: coverCell,
+    flexGrow: 0,
+    flexShrink: 0,
     paddingHorizontal: 6,
     paddingBottom: 18,
     gap: 8,

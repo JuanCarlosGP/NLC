@@ -5,6 +5,7 @@ import { Pressable, View } from "react-native";
 import { Text } from "@/components/ui/themed-text";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Music2 } from "lucide-react-native";
+import { MusicListens } from "@/components/home/music-listens";
 import { AlbumRow } from "@/components/library/album-row";
 import { TrackRow } from "@/components/library/track-row";
 import { Screen } from "@/components/ui/screen";
@@ -84,6 +85,8 @@ export default function MusicScreen() {
               : t("music.empty")}
         </Text>
       </View>
+
+      <MusicListens />
 
       {error ? <Text style={styles.error}>{error}</Text> : null}
 

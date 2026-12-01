@@ -4,6 +4,7 @@ import { getDb } from "@/lib/db/client";
 import { serialize, assertWriteAvailable } from "@/lib/backend/native";
 import { markWatching, flushWatchProgress } from "@/lib/video/watch-history.impl";
 import { seriesFromPath, episodeLocation } from "@/lib/video/browse";
+import { parseEpisodeName } from "@/lib/video/onepiece";
 import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from "expo-audio";
 import { createVideoPlayer, type VideoPlayer } from "expo-video";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -11,7 +12,7 @@ import { createMediaSession, type MediaState, type PreparedMedia } from "./sessi
 import { createMusicSource } from "@/lib/nas/source-factory.internal";
 import { createVideoClient } from "@/lib/video/source";
 import { loadNasSettings, loadNasPassword } from "@/lib/settings/storage.impl";
-import { getLocalUri, pushRecent } from "@/lib/db/catalog.impl";
+import { getLocalUri, noteListen, pushRecent } from "@/lib/db/catalog.impl";
 import { publishWebEvent } from "@/lib/backend/native-module";
 import { LOCK_SCREEN_OPTIONS, lockScreenMetadata } from "./lock-screen";
 import { onLocalMoveLock } from "@/lib/local/move-lock";
@@ -27,7 +28,8 @@ export const mediaSession = createMediaSession({
   const settings = await loadNasSettings(), password = await loadNasPassword();
   if (state.kind === "video") {
    const path = state.videoPath!, series = seriesFromPath(path), location = episodeLocation(path);
-   await markWatching({ seriesId: series.id, seriesTitle: series.title, path, ...location, number: 0, title: path.split("/").at(-1) || series.title, positionSec: state.currentTime, durationSec: state.duration });
+   const episode = watchedEpisode(path, series.title);
+   await markWatching({ seriesId: series.id, seriesTitle: series.title, path, ...location, ...episode, positionSec: state.currentTime, durationSec: state.duration });
    let savedAt = 0;
    const progress = (position: number, duration: number, playing: boolean, ended = false) => { report(position, duration, playing, ended); if (Date.now() - savedAt > 3500 || ended) { savedAt = Date.now(); void serialize(async()=>{await assertWriteAvailable();await flushWatchProgress(position, duration, path);}).catch(()=>{}); } };
    const source = await createVideoClient(settings, password).playable(state.videoPath!);
@@ -45,7 +47,7 @@ export const mediaSession = createMediaSession({
   });
   const skip = (player as any).addListener("lockScreenSkip", (value: { direction: string }) => { void serialize(()=>mediaSession.next(value.direction === "previous" ? -1 : 1)).catch(()=>{}); });
   try { await waitReady(() => player.isLoaded, () => player.currentStatus.playbackState === "error"); } catch (error) { subscription.remove(); skip.remove(); player.remove(); throw error; }
-  void serialize(async()=>{await assertWriteAvailable();await pushRecent(track);}).catch(()=>{});
+  void serialize(async()=>{await assertWriteAvailable();await pushRecent(track);await noteListen(track);}).catch(()=>{});
   return { object: player, play: () => { player.play(); }, committed: () => { try { player.setActiveForLockScreen(true, lockScreenMetadata(track), LOCK_SCREEN_OPTIONS); } catch {} }, pause: () => player.pause(), seek: seconds => player.seekTo(seconds), dispose: () => { subscription.remove(); skip.remove(); try { player.clearLockScreenControls(); } catch {} player.remove(); } };
  },
 });
@@ -108,6 +110,13 @@ async function handleTuiWebMedia(query:Record<string,string>):Promise<Record<str
  throw new Error("unknown_media_control");
 }
 
+function watchedEpisode(path: string, seriesTitle: string): { number: number; title: string } {
+ const file = path.split("/").pop() || "";
+ const parsed = parseEpisodeName(file);
+ if (parsed && parsed.number > 0 && parsed.number < 99_000) return parsed;
+ return { number: 0, title: file || seriesTitle };
+}
+
 function remapState(state:MediaState, ids:Record<string,string>, uris:Record<string,string>) {
  return {...state,queue:state.queue.map(track=>({...track,id:ids[track.id]??track.id,coverId:track.coverId?uris[track.coverId]??track.coverId:track.coverId,artworkUrl:track.artworkUrl?uris[track.artworkUrl]??track.artworkUrl:track.artworkUrl})),videoPath:state.videoPath?ids[state.videoPath]??state.videoPath:null};
 }
@@ -117,10 +126,11 @@ let lastRemoteVideoSave = 0;
 export async function reportRemotePlayback(client:string,revision:number,sequence:number,position:number,duration:number,playing:boolean,ended:boolean) {
  const before=mediaSession.getSnapshot();
  const accepted=mediaSession.reportBrowser(client,revision,sequence,position,duration,playing,ended);
+ if(accepted&&ended)await mediaSession.settleBrowserEnd();
  if(accepted&&before.kind==="video"&&before.videoPath&&(Date.now()-lastRemoteVideoSave>3500||ended)) {
   lastRemoteVideoSave=Date.now();const path=before.videoPath,series=seriesFromPath(path),location=episodeLocation(path);
   await assertWriteAvailable();
-  await markWatching({seriesId:series.id,seriesTitle:series.title,path,...location,number:0,title:path.split("/").at(-1)||series.title,positionSec:position,durationSec:duration});
+  await markWatching({seriesId:series.id,seriesTitle:series.title,path,...location,...watchedEpisode(path,series.title),positionSec:position,durationSec:duration});
   publishWebEvent({type:"change",domain:"preferences"});
  }
  return accepted;

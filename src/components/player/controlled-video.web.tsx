@@ -113,7 +113,7 @@ export function ControlledVideo({
               onPress={handleTransfer}
               style={({ pressed }) => [styles.actionButton, pressed && { opacity: 0.85 }]}
             >
-              <Play color="#fff" size={18} fill="#fff" />
+              <Play color={colors.accentText} size={18} fill={colors.accentText} />
               <Text style={styles.actionButtonText}>Reproducir en este navegador</Text>
             </Pressable>
           </View>
@@ -176,7 +176,7 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   actionButtonText: {
-    color: "#fff",
+    color: colors.accentText,
     fontSize: 14,
     fontFamily: fonts.sansSemiBold,
   },
