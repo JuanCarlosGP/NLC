@@ -14,8 +14,9 @@ concurrency:
 
 jobs:
   smoke:
-    runs-on: ubuntu-latest
-    timeout-minutes: 50
+    # GitHub's Linux runners have no KVM, and current emulator builds refuse software emulation.
+    runs-on: macos-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
