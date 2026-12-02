@@ -68,7 +68,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         }
       } catch (error) {
         console.warn("No se pudieron cargar los ajustes", error);
-        if (!cancelled) setOnboardingNeeded(!remoteEnabled);
+        if (!cancelled) setOnboardingNeeded(false);
       } finally {
         if (!cancelled) setReady(true);
       }

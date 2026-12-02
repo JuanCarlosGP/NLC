@@ -156,17 +156,13 @@ function hydrateSettings(parsed: Partial<NasSettings>): NasSettings {
 }
 
 async function readSqliteSettings(): Promise<NasSettings | null> {
-  try {
-    const db = await getDb();
-    const row = await db.getFirstAsync<{ value: string }>(
-      "SELECT value FROM meta WHERE key = ?",
-      SETTINGS_META_KEY,
-    );
-    if (!row?.value) return null;
-    return hydrateSettings(JSON.parse(row.value) as Partial<NasSettings>);
-  } catch {
-    return null;
-  }
+  const db = await getDb();
+  const row = await db.getFirstAsync<{ value: string }>(
+    "SELECT value FROM meta WHERE key = ?",
+    SETTINGS_META_KEY,
+  );
+  if (!row?.value) return null;
+  return hydrateSettings(JSON.parse(row.value) as Partial<NasSettings>);
 }
 
 async function writeSqliteSettings(settings: NasSettings): Promise<void> {
@@ -227,17 +223,13 @@ function isOnboardingFlag(value: string | null | undefined): boolean {
 }
 
 async function readSqliteOnboarding(): Promise<boolean | null> {
-  try {
-    const db = await getDb();
-    const row = await db.getFirstAsync<{ value: string }>(
-      "SELECT value FROM meta WHERE key = ?",
-      ONBOARDING_META_KEY,
-    );
-    if (!row?.value) return null;
-    return isOnboardingFlag(row.value);
-  } catch {
-    return null;
-  }
+  const db = await getDb();
+  const row = await db.getFirstAsync<{ value: string }>(
+    "SELECT value FROM meta WHERE key = ?",
+    ONBOARDING_META_KEY,
+  );
+  if (!row?.value) return null;
+  return isOnboardingFlag(row.value);
 }
 
 async function writeSqliteOnboarding(): Promise<void> {
