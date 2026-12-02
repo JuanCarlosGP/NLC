@@ -14,9 +14,8 @@ concurrency:
 
 jobs:
   smoke:
-    # GitHub's Linux runners have no KVM, and current emulator builds refuse software emulation.
-    runs-on: macos-latest
-    timeout-minutes: 60
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
 
@@ -46,16 +45,20 @@ jobs:
           ./gradlew :app:assembleDebug -PreactNativeArchitectures=x86_64
 
       - name: Boot Android and launch NLC
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: 30
           arch: x86_64
+          target: default
           disable-animations: true
+          emulator-boot-timeout: 900
           script: |
             set -euo pipefail
             adb install -r android/app/build/outputs/apk/debug/app-debug.apk
             adb shell monkey -p app.nlc.player -c android.intent.category.LAUNCHER 1
-            sleep 25
+            sleep 40
             pid="$(adb shell pidof app.nlc.player | tr -d '\r')"
             echo "pid=${pid:-missing}"
             adb logcat -d -t 300
