@@ -54,21 +54,4 @@ jobs:
           target: default
           disable-animations: true
           emulator-boot-timeout: 900
-          script: |
-            set -euo pipefail
-            adb install -r android/app/build/outputs/apk/debug/app-debug.apk
-            adb shell monkey -p app.nlc.player -c android.intent.category.LAUNCHER 1
-            found=0
-            for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
-              sleep 15
-              if adb shell ps -A | grep -q "app.nlc.player"; then
-                found=1
-                break
-              fi
-            done
-            adb shell ps -A | grep nlc || true
-            if [ "$found" != 1 ]; then
-              adb logcat -d -t 400
-              exit 1
-            fi
-            echo "nlc process is running"
+          script: bash -lc 'set -eu; adb install -r android/app/build/outputs/apk/debug/app-debug.apk; adb shell monkey -p app.nlc.player -c android.intent.category.LAUNCHER 1; ok=0; i=0; while [ "$i" -lt 12 ]; do i=$((i+1)); sleep 15; if adb shell ps -A | grep -q app.nlc.player; then ok=1; break; fi; done; adb shell ps -A | grep nlc || true; echo ok=$ok; test "$ok" = 1'
