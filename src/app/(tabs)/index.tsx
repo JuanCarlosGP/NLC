@@ -37,7 +37,7 @@ import { collateLocale } from "@/lib/i18n/runtime";
 import { useZone } from "@/lib/zone/zone-context";
 
 const SHORTCUT_SLOTS = 8;
-const coverCell: DimensionValue = Platform.OS === "web" ? "var(--nlc-cover-rail-cell, 210px)" : 168;
+const coverCell = (Platform.OS === "web" ? "var(--nlc-cover-rail-cell, 210px)" : 168) as DimensionValue;
 
 function isGenericPodcastBucket(name: string): boolean {
   return isPodcastFolderName(name);

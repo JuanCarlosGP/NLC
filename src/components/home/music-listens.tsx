@@ -38,7 +38,7 @@ function usePlayError() {
   return message;
 }
 
-const coverCell: DimensionValue = Platform.OS === "web" ? "var(--nlc-cover-rail-cell, 210px)" : 168;
+const coverCell = (Platform.OS === "web" ? "var(--nlc-cover-rail-cell, 210px)" : 168) as DimensionValue;
 
 const HEADING_MODES: { id: ListenMode; label: string }[] = [
   { id: "likes", label: "music.liked" },

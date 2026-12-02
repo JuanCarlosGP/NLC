@@ -6,7 +6,7 @@ import { Bone } from "@/components/ui/skeleton";
 import { colors } from "@/lib/theme";
 
 const HOME_TRACKS = 8;
-const coverCell: DimensionValue = Platform.OS === "web" ? "var(--nlc-cover-rail-cell, 210px)" : 168;
+const coverCell = (Platform.OS === "web" ? "var(--nlc-cover-rail-cell, 210px)" : 168) as DimensionValue;
 
 export function HomeListSkeleton({ grid }: { grid: boolean }) {
   useThemeId();
