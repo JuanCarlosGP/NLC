@@ -178,6 +178,18 @@ test("desktop reconnect retries a cold bootstrap and refreshes readers without r
  }finally{Module._load=previousLoad;Object.assign(global,previous);delete require.cache[file];if(cached)require.cache[file]=cached;}
 });
 
+test("reapplying the schema keeps settings and the onboarding flag", () => {
+ begin("schema-keep.db");
+ database.prepare("INSERT INTO meta(key,value) VALUES('nas_settings', ?)").run(JSON.stringify({ host: "nas.local", username: "Viewer" }));
+ database.prepare("INSERT INTO meta(key,value) VALUES('onboarding_v1', '1')").run();
+ database.exec("DROP TABLE track_listens");
+ database.exec(SCHEMA_SQL);
+ assert.equal(JSON.parse(database.prepare("SELECT value FROM meta WHERE key='nas_settings'").get().value).host, "nas.local");
+ assert.equal(database.prepare("SELECT value FROM meta WHERE key='onboarding_v1'").get().value, "1");
+ database.prepare("INSERT INTO track_listens(track_id, plays, last_played_at) VALUES('t', 2, 1)").run();
+ assert.equal(database.prepare("SELECT plays FROM track_listens WHERE track_id='t'").get().plays, 2);
+});
+
 test("nested transactions never join a different SQLite connection",async()=>{
  const scope=require("../src/lib/backend/transaction-scope.ts"),primary={},isolated={};
  await scope.backendTransaction(async()=>{assert.equal(scope.inBackendTransaction(primary),true);assert.equal(scope.inBackendTransaction(isolated),false);},primary);

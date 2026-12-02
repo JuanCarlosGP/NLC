@@ -17,7 +17,8 @@ import { loadLocale } from "@/lib/i18n/storage";
 import { resolveMedia } from "./media.native";
 import pkg from "../../../package.json";
 export async function handleWebTask(request: { requestId: string; method: string; path: string; body: string }) {
- try {await recoverArchiveCommits();} catch {webNative().resolveWebRequest(request.requestId,JSON.stringify({status:503,body:JSON.stringify({error:"import_recovery_required"})}));return;}
+ let recoveryError: string | null = null;
+ try { await recoverArchiveCommits(); } catch (error) { recoveryError = error instanceof Error ? error.message : "import_recovery_required"; console.warn("import recovery", error); }
  if (request.method === "BRIDGE") { await handleLegacyTask(request.body); return; }
  if (request.method === "CHAT") {
   const job = JSON.parse(request.body);
@@ -33,7 +34,7 @@ export async function handleWebTask(request: { requestId: string; method: string
   const host = native.webInterfaceState();
   let data: unknown;
   if (request.path === "/api/v1/bootstrap") {
-   data = { protocol: 1, version: pkg.version, bundleId: host.bundleId, clock: Date.now(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+   data = { protocol: 1, version: pkg.version, bundleId: host.bundleId, clock: Date.now(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, recoveryError,
     presentation: Object.fromEntries((await AsyncStorage.multiGet(["nlc.app.zone.v1", "nlc.app.zones.enabled.v1", "nlc.home.browse.v1", "nlc.library.browse.v1", "nlc.library.tab.v1"])).filter((entry): entry is [string, string] => entry[1] !== null)),
     preferences: { theme: parseNativeAppearance(await AsyncStorage.getItem(APPEARANCE_KEY)), locale: await loadLocale() }, capabilities: { localFolders: false, devicePermissions: false, desktopServers: false, camera: false, updates: false }, desktop: host };
   } else if (request.path === "/api/v1/commands") data = await executeCommand(JSON.parse(body), host.bundleId!);
