@@ -1,0 +1,79 @@
+name: iOS IPA (unsigned)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ios-build]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ipa:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      - name: Package phone web bundle
+        run: npm run web:package
+
+      - name: Expo prebuild (iOS)
+        env:
+          CI: "1"
+          EXPO_NO_TELEMETRY: "1"
+        run: npx expo prebuild --platform ios --clean --no-install
+
+      - name: Pod install
+        working-directory: ios
+        run: pod install
+
+      - name: Archive (unsigned)
+        working-directory: ios
+        run: |
+          set -o pipefail
+          WS=$(ls -d *.xcworkspace | head -1)
+          SCHEME="${WS%.xcworkspace}"
+          echo "workspace=$WS scheme=$SCHEME"
+          xcodebuild -workspace "$WS" -scheme "$SCHEME" -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/NLC.xcarchive" archive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            | tail -n 400
+
+      - name: Package IPA
+        run: |
+          APP=$(ls -d "$RUNNER_TEMP/NLC.xcarchive/Products/Applications/"*.app | head -1)
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$APP" "$RUNNER_TEMP/ipa/Payload/"
+          cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/NLC.ipa" Payload
+          ls -lh "$GITHUB_WORKSPACE/NLC.ipa"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NLC-ipa
+          path: NLC.ipa
+
+      - name: Publish to release "ipa"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if ! gh release view ipa >/dev/null 2>&1; then
+            gh release create ipa --prerelease --latest=false --target "$GITHUB_SHA" \
+              --title "NLC iOS $VERSION (sin firmar)" \
+              --notes "IPA sin firmar para instalar con Sideloadly o AltStore. Se regenera desde la rama ios-build."
+          fi
+          gh release edit ipa --title "NLC iOS $VERSION (sin firmar)" --prerelease --latest=false
+          gh release upload ipa NLC.ipa --clobber

@@ -32,6 +32,24 @@ export default {
     icon: "./assets/icon.png",
     userInterfaceStyle: "dark",
     newArchEnabled: true,
+    ios: {
+      bundleIdentifier: process.env.NLC_IOS_BUNDLE_ID || "app.nlc.player",
+      buildNumber: "1",
+      supportsTablet: true,
+      infoPlist: {
+        UIBackgroundModes: ["audio"],
+        NSAppTransportSecurity: {
+          NSAllowsArbitraryLoads: true,
+          NSAllowsLocalNetworking: true,
+        },
+        NSLocalNetworkUsageDescription:
+          "NLC se conecta a tu NAS, WebDAV y Navidrome en la red local.",
+        NSPhotoLibraryUsageDescription:
+          "NLC usa las fotos que elijas para guardar fotos de progreso en este dispositivo.",
+        NSCameraUsageDescription: "NLC usa la cámara para emparejar la TUI de escritorio.",
+        ITSAppUsesNonExemptEncryption: false,
+      },
+    },
     android: {
       package: process.env.NLC_ANDROID_PACKAGE || "app.nlc.player",
       versionCode: 26,
