@@ -1,9 +1,10 @@
 import { useThemeId } from "@/lib/appearance/use-theme-id";
-import { createStyles } from "@/lib/appearance/density";
+import { createStyles, insetSpace, pageFrame, space } from "@/lib/appearance/density";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Pressable, RefreshControl, StyleSheet, View } from "react-native";
+import { FlatList, Platform, Pressable, RefreshControl, StyleSheet, View } from "react-native";
 import { Text, TextInput } from "@/components/ui/themed-text";
 import { useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AlbumRow } from "@/components/library/album-row";
 import { ArtistRow } from "@/components/library/artist-row";
 import { TrackRow } from "@/components/library/track-row";
@@ -16,12 +17,14 @@ import { GoalComposerSheet } from "@/components/wealth/goal-composer-sheet";
 import { GoalRow, goalListStyle } from "@/components/wealth/goal-row";
 import { TxRow, txListStyle } from "@/components/wealth/tx-row";
 import { Screen } from "@/components/ui/screen";
+import { mergeDockOnScroll, useDock } from "@/lib/dock-context";
 import { SeriesRow, seriesListStyle } from "@/components/video/series-row";
 import { albumHref, artistHref, projectHref, taskHref } from "@/lib/library/href";
 import { useExitingList } from "@/hooks/use-exiting-list";
 import { useSearch } from "@/hooks/use-search";
 import { isPodcastAlbum, isPodcastArtist, isPodcastTrack } from "@/lib/nas/webdav";
 import { usePlayer } from "@/lib/player/player-context";
+import { usePlayerUi } from "@/lib/player/player-ui-context";
 import { useSettings } from "@/lib/settings/settings-context";
 import { browseRoute } from "@/lib/video/browse";
 import { listVideoShows, type VideoShow } from "@/lib/video/catalog";
@@ -29,7 +32,7 @@ import { watchRoute } from "@/lib/video/onepiece";
 import { useActiveProjects, useVisibleTasks } from "@/lib/productivity/productivity-context";
 import { useWealth } from "@/lib/wealth/wealth-context";
 import { useTaskActions } from "@/lib/productivity/task-actions-context";
-import { colors, fonts, type } from "@/lib/theme";
+import { colors, fonts, layout, type } from "@/lib/theme";
 import { triggerUiHaptic } from "@/lib/ui-haptics";
 import { assetPosition } from "@/lib/wealth/compute";
 import { formatEuro } from "@/lib/wealth/money";
@@ -61,7 +64,10 @@ function CatalogSearch({ zone }: { zone: "music" | "podcast" }) {
   const { source } = useSettings();
   const [query, setQuery] = useState("");
   const { results, loading } = useSearch(query);
-  const { playTracks } = usePlayer();
+  const { playTracks, current } = usePlayer();
+  const { miniPlayerDismissed } = usePlayerUi();
+  const dock = useDock();
+  const insets = useSafeAreaInsets();
   const [refreshing, setRefreshing] = useState(false);
   const podcast = zone === "podcast";
 
@@ -97,26 +103,20 @@ function CatalogSearch({ zone }: { zone: "music" | "podcast" }) {
   const empty =
     !artists.length && !albums.length && !tracks.length && !loading && Boolean(query.trim());
 
-  return (
-    <Screen
-      refreshControl={
-        <RefreshControl
-          refreshing={refreshing}
-          onRefresh={onRefresh}
-          tintColor={colors.accent}
-          colors={[colors.accent]}
-        />
-      }
-    >
-      <Text style={type.pageTitle}>{t("search.title")}</Text>
-      <TextInput
-        value={query}
-        onChangeText={setQuery}
-        placeholder={podcast ? t("search.placeholderPodcast") : t("search.placeholderMusic")}
-        placeholderTextColor={colors.muted}
-        autoCorrect={false}
-        style={styles.input}
-      />
+  const mini =
+    dock?.enabled !== false && current && !miniPlayerDismissed
+      ? layout.miniPlayerHeight + layout.miniPlayerGap
+      : 0;
+  const reserved = dock?.reservedBottom ?? insets.bottom + layout.dockHeight + layout.dockMargin;
+  const bottom = reserved + mini + 16;
+  const pagePadding =
+    dock?.enabled === false
+      ? ("var(--nlc-workspace-gutter, 24px)" as unknown as number)
+      : space(layout.screenPad);
+
+  const hasHeaderResults = loading || empty || artists.length > 0 || albums.length > 0;
+  const listHeader = hasHeaderResults ? (
+    <>
       {loading ? <Text style={type.meta}>{t("common.searching")}</Text> : null}
       {empty ? <Text style={type.body}>{t("search.emptyIndex", { query: query.trim() })}</Text> : null}
 
@@ -141,25 +141,73 @@ function CatalogSearch({ zone }: { zone: "music" | "podcast" }) {
           ))}
         </View>
       ) : null}
+    </>
+  ) : null;
 
-      {visibleTracks.length ? (
-        <View>
-          {visibleTracks.map((track, index) => (
-            <TrackRow
-              key={track.id}
-              track={track}
-              index={index + 1}
-              exiting={isExiting(track.id)}
-              onPress={() => {
-                if (isExiting(track.id)) return;
-                const playIndex = tracks.findIndex((item) => item.id === track.id);
-                if (playIndex < 0) return;
-                void playTracks(tracks, playIndex);
-              }}
-            />
-          ))}
-        </View>
-      ) : null}
+  return (
+    <Screen scroll={false} flush>
+      <View
+        style={[
+          pageFrame,
+          styles.searchTop,
+          {
+            paddingTop: insetSpace(insets.top, 12),
+            paddingHorizontal: pagePadding,
+          },
+        ]}
+      >
+        <Text style={type.pageTitle}>{t("search.title")}</Text>
+        <TextInput
+          value={query}
+          onChangeText={setQuery}
+          placeholder={podcast ? t("search.placeholderPodcast") : t("search.placeholderMusic")}
+          placeholderTextColor={colors.muted}
+          autoCorrect={false}
+          style={styles.input}
+        />
+      </View>
+      <FlatList
+        data={visibleTracks}
+        keyExtractor={(item) => item.id}
+        initialNumToRender={14}
+        maxToRenderPerBatch={12}
+        windowSize={5}
+        removeClippedSubviews={Platform.OS === "android"}
+        keyboardShouldPersistTaps="handled"
+        scrollEventThrottle={16}
+        onScroll={mergeDockOnScroll(dock)}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={colors.accent}
+            colors={[colors.accent]}
+          />
+        }
+        contentContainerStyle={[
+          pageFrame,
+          {
+            paddingTop: 18,
+            paddingBottom: bottom,
+            paddingHorizontal: pagePadding,
+          },
+        ]}
+        ListHeaderComponent={listHeader}
+        ListHeaderComponentStyle={hasHeaderResults ? styles.listHeader : undefined}
+        renderItem={({ item, index }) => (
+          <TrackRow
+            track={item}
+            index={index + 1}
+            exiting={isExiting(item.id)}
+            onPress={() => {
+              if (isExiting(item.id)) return;
+              const playIndex = tracks.findIndex((trackItem) => trackItem.id === item.id);
+              if (playIndex < 0) return;
+              void playTracks(tracks, playIndex);
+            }}
+          />
+        )}
+      />
     </Screen>
   );
 }
@@ -529,6 +577,8 @@ function FocusSearch() {
 }
 
 const styles = createStyles(() => ({
+  searchTop: { gap: 18 },
+  listHeader: { gap: 18, marginBottom: 18 },
   input: {
     borderWidth: 1,
     borderColor: colors.rule,
