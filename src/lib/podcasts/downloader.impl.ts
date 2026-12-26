@@ -97,6 +97,7 @@ async function downloaderFetch(
 
 type NativeYtDlpJob = DownloadJob & { filePath?: string | null };
 const apkUploads = new Map<string, Promise<void>>();
+let ytDlpUpdatePromise: Promise<void> | null = null;
 
 function nativeYtDlp() {
   if (Platform.OS !== "android") return null;
@@ -106,6 +107,37 @@ function nativeYtDlp() {
   } catch {
     return null;
   }
+}
+
+async function ensureApkYtDlpUpdated(): Promise<void> {
+  const mod = nativeYtDlp();
+  if (!mod?.ytDlpUpdate) return;
+  if (!ytDlpUpdatePromise) {
+    ytDlpUpdatePromise = mod
+      .ytDlpUpdate()
+      .then(() => undefined)
+      .catch(() => {
+        // Allow retry on a subsequent download if offline or transiently failed.
+        ytDlpUpdatePromise = null;
+      });
+  }
+  await ytDlpUpdatePromise;
+}
+
+async function startApkDownload(
+  url: string,
+  kind: DownloadMediaKind,
+  query: string | null,
+): Promise<{ id: string; status: DownloadJobStatus }> {
+  const mod = nativeYtDlp();
+  if (!mod?.ytDlpStartDownload) {
+    throw new Error("yt-dlp integrado no disponible en esta APK.");
+  }
+  await ensureApkYtDlpUpdated();
+  return JSON.parse(await mod.ytDlpStartDownload(url, kind, query)) as {
+    id: string;
+    status: DownloadJobStatus;
+  };
 }
 
 function shouldUseApk(settings: DownloadSettings): boolean {
@@ -195,7 +227,7 @@ export async function enqueueDownload(
   }
   const mod = nativeYtDlp();
   if (shouldUseApk(settings) && mod?.ytDlpStartDownload) {
-    return JSON.parse(await mod.ytDlpStartDownload(trimmed, kind, null)) as { id: string; status: DownloadJobStatus };
+    return startApkDownload(trimmed, kind, null);
   }
 
   try {
@@ -211,7 +243,7 @@ export async function enqueueDownload(
     return (await response.json()) as { id: string; status: DownloadJobStatus };
   } catch (err) {
     if (mod?.ytDlpStartDownload) {
-      return JSON.parse(await mod.ytDlpStartDownload(trimmed, kind, null)) as { id: string; status: DownloadJobStatus };
+      return startApkDownload(trimmed, kind, null);
     }
     throw err;
   }
@@ -299,7 +331,7 @@ export async function enqueueSearchDownload(
   const payload = searchDownloadPayload({ query, kind, durationMs });
   const mod = nativeYtDlp();
   if (shouldUseApk(settings) && mod?.ytDlpStartDownload) {
-    return JSON.parse(await mod.ytDlpStartDownload("", kind, payload.query)) as EnqueuedJob;
+    return startApkDownload("", kind, payload.query) as Promise<EnqueuedJob>;
   }
   try {
     const response = await downloaderFetch(settings, "/download", {
@@ -314,7 +346,7 @@ export async function enqueueSearchDownload(
     return (await response.json()) as EnqueuedJob;
   } catch (err) {
     if (mod?.ytDlpStartDownload) {
-      return JSON.parse(await mod.ytDlpStartDownload("", kind, payload.query)) as EnqueuedJob;
+      return startApkDownload("", kind, payload.query) as Promise<EnqueuedJob>;
     }
     throw err;
   }
