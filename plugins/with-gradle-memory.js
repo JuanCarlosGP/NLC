@@ -15,6 +15,8 @@ function withGradleMemory(config) {
     upsert(mod.modResults, "org.gradle.jvmargs", "-Xmx2048m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8");
     upsert(mod.modResults, "kotlin.daemon.jvmargs", "-Xmx2048m -XX:MaxMetaspaceSize=1024m");
     upsert(mod.modResults, "org.gradle.daemon", "false");
+    upsert(mod.modResults, "expo.useLegacyPackaging", "true");
+    upsert(mod.modResults, "android.packagingOptions.doNotStrip", "**/libffmpeg.zip.so,**/libpython.zip.so");
     return mod;
   });
 }
