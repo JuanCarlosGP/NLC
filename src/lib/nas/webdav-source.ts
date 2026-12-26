@@ -19,7 +19,7 @@ import type {
 } from "@/lib/nas/types";
 import { replaceLibrary } from "@/lib/db/catalog.internal";
 import { createDavAuthSession } from "@/lib/nas/dav-auth";
-import { extractId3Cover } from "@/lib/nas/id3-cover";
+import { extractId3Cover, id3TagTotalBytes } from "@/lib/nas/id3-cover";
 import {
   PROPFIND_BODY,
   buildIndex,
@@ -782,7 +782,23 @@ export function createWebDavSource(settings: NasSettings, password: string): Mus
             if (!response.ok) return null;
             const buffer = await response.arrayBuffer();
             if (!buffer.byteLength) return null;
-            const cover = extractId3Cover(new Uint8Array(buffer));
+            let bytes = new Uint8Array(buffer);
+            let cover = extractId3Cover(bytes);
+            if (!cover) {
+              const needed = id3TagTotalBytes(bytes);
+              if (needed && needed > bytes.length && needed <= 4 * 1024 * 1024) {
+                const fullRes = await davFetch(nasUrl, {
+                  headers: { Range: `bytes=0-${needed - 1}` },
+                });
+                if (fullRes.ok) {
+                  const fullBuf = await fullRes.arrayBuffer();
+                  if (fullBuf.byteLength) {
+                    bytes = new Uint8Array(fullBuf);
+                    cover = extractId3Cover(bytes);
+                  }
+                }
+              }
+            }
             if (!cover) return null;
             const slice = cover.bytes.buffer.slice(
               cover.bytes.byteOffset,

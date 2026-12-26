@@ -34,6 +34,15 @@ function findTerminator(bytes: Uint8Array, start: number, end: number, encoding:
   return end;
 }
 
+/** Total byte length of the ID3v2 header + tag body, or null if not an ID3v2 stream. */
+export function id3TagTotalBytes(bytes: Uint8Array): number | null {
+  if (bytes.length < 10) return null;
+  if (bytes[0] !== 0x49 || bytes[1] !== 0x44 || bytes[2] !== 0x33) return null;
+  const major = bytes[3]!;
+  if (major < 2 || major > 4) return null;
+  return 10 + syncsafe(bytes[6]!, bytes[7]!, bytes[8]!, bytes[9]!);
+}
+
 export function extractId3Cover(bytes: Uint8Array): Id3Cover | null {
   if (bytes.length < 10) return null;
   if (bytes[0] !== 0x49 || bytes[1] !== 0x44 || bytes[2] !== 0x33) return null; // "ID3"
