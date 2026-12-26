@@ -553,6 +553,13 @@ export async function getMusicStats(): Promise<{ id: string; plays: number; last
   );
 }
 
+export async function resetMusicStats(): Promise<void> {
+  const db = await ready();
+  await db.runAsync("DELETE FROM track_listens");
+  recentListens.clear();
+  notifyCatalog();
+}
+
 export async function removeRecent(trackId: string): Promise<Track[]> {
   const next = (await getRecents()).filter((item) => item.id !== trackId);
   await replaceRecents(next);

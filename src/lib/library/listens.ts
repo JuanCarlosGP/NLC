@@ -1,4 +1,4 @@
-import { getFavorites, getMusicStats, getTracks, noteListen, pushRecent } from "@/lib/db/catalog";
+import { getFavorites, getMusicStats, getTracks, noteListen, pushRecent, resetMusicStats } from "@/lib/db/catalog";
 import { buildLibraryQueue, type ListenMode, type ListenRow } from "@/lib/library/listen-queue";
 import type { Track } from "@/lib/nas/types";
 import { isPodcastTrack } from "@/lib/nas/webdav";
@@ -84,6 +84,18 @@ export function recordListen(track: Track): void {
   void noteListen(track).catch((error: unknown) => {
     if (missingOperation(error)) bumpLocal(track.id);
   });
+}
+
+export async function clearListenStats(): Promise<void> {
+  if (typeof localStorage !== "undefined") {
+    try { localStorage.removeItem(KEY); } catch {}
+  }
+  try {
+    await resetMusicStats();
+  } catch (error) {
+    if (!missingOperation(error)) throw error;
+  }
+  for (const listener of listeners) listener();
 }
 
 export async function savedMusic(): Promise<Track[]> {

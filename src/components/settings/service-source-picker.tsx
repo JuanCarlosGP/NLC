@@ -22,13 +22,12 @@ export function ServiceSourcePicker({ service, showLabel = true }: { service: Se
   const labels = {
     local: browser ? (media ? "computer" : "browser") : "local",
     nas: "nas",
-    both: browser ? (media ? "bothComputer" : "bothBrowser") : "both",
   };
   return (
     <View style={styles.body} {...densityData("settings-source-picker")}>
       {(showLabel || remoteEnabled) && <Text style={type.label}>{remoteEnabled ? PHONE_ONLY : t("localSetup.storage")}</Text>}
       <View style={styles.row}>
-        {(["local", "nas", "both"] as const).map((mode) => (
+        {(["local", "nas"] as const).map((mode) => (
           <Pressable
             key={mode}
             disabled={busy || remoteEnabled}

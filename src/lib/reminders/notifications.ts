@@ -3,7 +3,7 @@ import * as Notifications from "expo-notifications";
 import { t } from "@/lib/i18n/runtime";
 import { notificationPresentation } from "@/lib/notifications/foreground";
 import { isReminderNotification, openRemindersFromNotification } from "@/lib/reminders/open";
-import type { ProdReminder } from "@/lib/reminders/types";
+import { decodeWeekdays, type ProdReminder } from "@/lib/reminders/types";
 
 export const REMINDER_CHANNEL = "reminders";
 
@@ -101,13 +101,18 @@ export async function syncReminderNotification(reminder: ProdReminder, prompt = 
   }
 
   if (reminder.frequency === "weekly") {
-    await scheduleOne(`reminder:${reminder.id}`, reminder, {
-      type: Notifications.SchedulableTriggerInputTypes.WEEKLY,
-      weekday: reminder.weekday ?? 2,
-      hour,
-      minute,
-      channelId,
-    });
+    const days = decodeWeekdays("weekly", reminder.weekday);
+    await Promise.all(
+      days.map((weekday) =>
+        scheduleOne(`reminder:${reminder.id}:${weekday}`, reminder, {
+          type: Notifications.SchedulableTriggerInputTypes.WEEKLY,
+          weekday,
+          hour,
+          minute,
+          channelId,
+        }),
+      ),
+    );
     return;
   }
 

@@ -58,10 +58,7 @@ export default function QueueRoute() {
             </Pressable>
             <Pressable
               onPress={() => {
-                toggleShuffle();
-                if (!shuffle) {
-                  void playTracks(queue, Math.floor(Math.random() * queue.length));
-                }
+                void toggleShuffle();
               }}
               style={({ pressed }) => [
                 styles.btn,

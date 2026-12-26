@@ -41,7 +41,7 @@ export function confirmEdit(domain: string, sentGeneration = editGeneration(), c
  }
  draft = null; if (remoteEnabled && typeof sessionStorage !== "undefined") { sessionStorage.removeItem(KEY); sessionStorage.removeItem("nlc.remote.draft-fields.v1"); }
 }
-export function discardEditDraft() { draft = null; if (remoteEnabled && typeof sessionStorage !== "undefined") sessionStorage.removeItem(KEY); }
+export function discardEditDraft() { draft = null; if (remoteEnabled && typeof sessionStorage !== "undefined") { sessionStorage.removeItem(KEY); sessionStorage.removeItem("nlc.remote.conflict-draft.v1"); } }
 function persist() { if (remoteEnabled && typeof sessionStorage !== "undefined") try { sessionStorage.setItem(KEY, JSON.stringify(draft)); } catch {} }
 // Values stay in this browser. Secure fields are deliberately excluded.
 export function rememberDraftFields() {
@@ -55,5 +55,5 @@ export function restoreDraftField(label: string): string | null {
 }
 
 export function keepConflictDraft(){rememberDraftFields();if(typeof sessionStorage!=="undefined"){const value=sessionStorage.getItem("nlc.remote.draft-fields.v1");if(value)sessionStorage.setItem("nlc.remote.conflict-draft.v1",value);}}
-export function reloadConflictRecord(){draft=null;sessionStorage.removeItem(KEY);sessionStorage.removeItem("nlc.remote.draft-fields.v1");window.location.reload();}
+export function reloadConflictRecord(){draft=null;sessionStorage.removeItem(KEY);sessionStorage.removeItem("nlc.remote.draft-fields.v1");sessionStorage.removeItem("nlc.remote.conflict-draft.v1");window.location.reload();}
 export function conflictDraft():{fields:{label:string;value:string}[]}|null {if(!remoteEnabled||typeof sessionStorage==="undefined")return null;try{return JSON.parse(sessionStorage.getItem("nlc.remote.conflict-draft.v1")||"null");}catch{return null;}}

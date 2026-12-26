@@ -40,7 +40,7 @@ function AudioFavorites({ kind }: { kind: "music" | "podcast" }) {
   const podcast = kind === "podcast";
   const { t } = useI18n();
   const { favorites } = useFavorites();
-  const { playTracks, current } = usePlayer();
+  const { playTracks, current, shuffle, toggleShuffle } = usePlayer();
 
   const list = useMemo(
     () => favorites.filter((track) => (podcast ? isPodcastTrack(track) : !isPodcastTrack(track))),
@@ -85,7 +85,12 @@ function AudioFavorites({ kind }: { kind: "music" | "podcast" }) {
             <Text style={styles.solidText}>{t("common.play")}</Text>
           </Pressable>
           <Pressable
-            onPress={() => void playTracks(list, Math.floor(Math.random() * list.length))}
+            onPress={() => {
+              void (async () => {
+                if (!shuffle) await toggleShuffle();
+                await playTracks(list, Math.floor(Math.random() * list.length));
+              })();
+            }}
             style={({ pressed }) => [styles.btn, styles.ghost, { opacity: pressed ? 0.8 : 1 }]}
           >
             <Text style={styles.ghostText}>{t("common.shuffle")}</Text>

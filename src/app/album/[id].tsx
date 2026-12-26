@@ -22,7 +22,7 @@ export default function AlbumScreen() {
   const router = useRouter();
   const { t } = useI18n();
   const { album, loading, error } = useAlbum(id);
-  const { playTracks, current } = usePlayer();
+  const { playTracks, current, shuffle, toggleShuffle } = usePlayer();
   const albumTracks = album?.tracks ?? [];
   const { items: visibleTracks, isExiting } = useExitingList(albumTracks);
   const podcast = album ? isPodcastAlbum(album) : false;
@@ -66,7 +66,12 @@ export default function AlbumScreen() {
               <Text style={styles.solidText}>{t("common.play")}</Text>
             </Pressable>
             <Pressable
-              onPress={() => void playTracks(album.tracks, Math.floor(Math.random() * album.tracks.length))}
+              onPress={() => {
+                void (async () => {
+                  if (!shuffle) await toggleShuffle();
+                  await playTracks(album.tracks, Math.floor(Math.random() * album.tracks.length));
+                })();
+              }}
               style={({ pressed }) => [styles.btn, styles.ghost, { opacity: pressed ? 0.8 : 1 }]}
             >
               <Text style={styles.ghostText}>{t("common.shuffle")}</Text>

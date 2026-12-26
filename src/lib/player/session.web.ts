@@ -4,6 +4,7 @@ import { remoteEnabled } from "@/lib/backend/profile";
 import { getBrowserMusicVolume } from "./browser-music-volume";
 import { EMPTY_MEDIA, type MediaState } from "./session-core";
 import { recordListen } from "@/lib/library/listens";
+import { pushRecent } from "@/lib/db/catalog";
 import type { Track } from "@/lib/nas/types";
 
 export const playbackClientId = typeof window === "undefined" ? "web" : requestId();
@@ -40,7 +41,11 @@ let lastReport = 0;
 let refreshing: Promise<void> | null = null;
 let refreshAgain = false;
 let arming = 0;
-let skipListenBaseline = true;
+let playRequestGen = 0;
+let listenNonce = -1;
+let listenedMs = 0;
+let lastListenTick = 0;
+let listenRecorded = false;
 const listeners = new Set<() => void>();
 const musicElements = new Set<HTMLMediaElement>();
 
@@ -62,10 +67,16 @@ async function prepare(value: MediaState, existing?: HTMLMediaElement | null): P
     musicElements.add(media);
   }
   const nextSrc = mediaUrl(isAudio ? "track" : "video", value.videoPath || value.queue[value.index]?.id || "");
-  if (media.src !== nextSrc) {
+  let sameSrc = media.src === nextSrc;
+  if (!sameSrc && typeof window !== "undefined") {
+    try {
+      sameSrc = media.src === new URL(nextSrc, window.location.href).href;
+    } catch {}
+  }
+  if (!sameSrc) {
     media.src = nextSrc;
   }
-  if (media.readyState >= 2) {
+  if (sameSrc && media.readyState >= 2) {
     try { media.currentTime = value.currentTime; } catch {}
     return media;
   }
@@ -116,8 +127,15 @@ function install(media: HTMLMediaElement, value: MediaState) {
   activeKey = key(value);
   sequence = 0;
   const track = value.kind === "audio" ? value.queue[value.index] : undefined;
-  if (!skipListenBaseline && track && value.playing && value.owner === playbackClientId) recordListen(track);
-  skipListenBaseline = false;
+  if (value.playNonce !== listenNonce) {
+    listenNonce = value.playNonce;
+    listenedMs = 0;
+    lastListenTick = 0;
+    listenRecorded = false;
+  }
+  if (track && value.playing && value.owner === playbackClientId) {
+    void pushRecent(track).catch(() => {});
+  }
   media.onended = () => {
     void handleEnded();
   };
@@ -139,7 +157,7 @@ async function handleEnded() {
   if (state.kind === "audio") {
     const advanced = remoteEnabled && remoteState.getSnapshot().connected && await report(true);
     if (advanced) await refresh();
-    else void mediaSession.next(1);
+    else void mediaSession.next(1, true);
   } else {
     void report(true);
   }
@@ -153,7 +171,7 @@ async function apply(next: MediaState) {
   }
   state = next;
   notify();
-  if (next.owner !== playbackClientId || (remoteEnabled && !remoteState.getSnapshot().connected)) {
+  if (next.owner !== playbackClientId) {
     if (active) active.loop = false;
     active?.pause();
     return;
@@ -194,14 +212,19 @@ async function apply(next: MediaState) {
   }
 }
 
-async function invokePlay(args: unknown[]): Promise<MediaState> {
+async function invokePlay(queueIds: string[], index: number, owner: string): Promise<MediaState> {
+  const send = () => invoke<MediaState>("play", [queueIds, index, owner, state.revision]);
   try {
-    return await invoke<MediaState>("play", args);
+    return await send();
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    if (/media_session_changed/i.test(message)) {
+      await refresh();
+      return await send();
+    }
     if (!/phone_unavailable/i.test(message)) throw error;
     await new Promise((resolve) => setTimeout(resolve, 500));
-    return await invoke<MediaState>("play", args);
+    return await send();
   }
 }
 
@@ -257,7 +280,7 @@ async function report(ended = false) {
 }
 
 async function play(queue: Track[], index = 0, owner = preferredTarget === "phone" ? "phone" : playbackClientId) {
-  skipListenBaseline = false;
+  const reqGen = ++playRequestGen;
   let candidate: HTMLMediaElement | null = null;
   try {
     const next = {
@@ -273,10 +296,18 @@ async function play(queue: Track[], index = 0, owner = preferredTarget === "phon
     };
     if (owner === playbackClientId) {
       candidate = await prepare(next, active?.tagName === "AUDIO" ? active : null);
+      if (reqGen !== playRequestGen) {
+        if (candidate !== active) dispose(candidate);
+        return;
+      }
       try { await candidate.play(); } catch {}
     }
     if (remoteEnabled) {
-      const reply = await invokePlay([queue.map((track) => track.id), index, owner, state.revision]);
+      const reply = await invokePlay(queue.map((track) => track.id), index, owner);
+      if (reqGen !== playRequestGen) {
+        if (candidate && candidate !== active) dispose(candidate);
+        return;
+      }
       if (candidate) install(candidate, reply);
       await apply(reply);
     } else {
@@ -417,12 +448,12 @@ export const mediaSession = {
       }
     }
   },
-  next: async (direction: 1 | -1) => {
+  next: async (direction: 1 | -1, auto = false) => {
     if (!remoteEnabled) {
       if (state.kind !== "audio" || !state.queue.length) return;
       let index = state.index + direction;
       if (direction === -1 && state.currentTime > 3) index = state.index;
-      if (state.repeat === "one" && direction === 1) index = state.index;
+      if (auto && state.repeat === "one" && direction === 1) index = state.index;
       if (index >= state.queue.length) {
         if (state.repeat !== "all") {
           active?.pause();
@@ -435,7 +466,17 @@ export const mediaSession = {
       if (index < 0) index = state.repeat === "all" ? state.queue.length - 1 : 0;
       await apply({ ...state, index, currentTime: 0, playing: true, playNonce: state.playNonce + 1 });
     } else {
-      await apply(await invoke<MediaState>("control", [direction === 1 ? "next" : "prev", null, state.revision]));
+      const method = direction === 1 ? "next" : "prev";
+      try {
+        await apply(await invoke<MediaState>("control", [method, null, state.revision]));
+      } catch (err: any) {
+        if (err?.message === "media_session_changed") {
+          await refresh();
+          await apply(await invoke<MediaState>("control", [method, null, state.revision]));
+        } else {
+          throw err;
+        }
+      }
     }
   },
   transfer,
@@ -453,6 +494,20 @@ if (typeof window !== "undefined" && remoteEnabled) {
   setInterval(() => {
     if (arming > 0) return;
     if (active && state.owner === playbackClientId) {
+      const nowMs = Date.now();
+      if (state.kind === "audio" && !active.paused && !active.ended) {
+        if (lastListenTick > 0) listenedMs += Math.min(1000, Math.max(0, nowMs - lastListenTick));
+        lastListenTick = nowMs;
+        const dur = Number.isFinite(active.duration) ? active.duration : 0;
+        const thresholdMs = dur > 0 && dur < 40 ? dur * 500 : 20000;
+        const track = state.queue[state.index];
+        if (!listenRecorded && track && listenedMs >= thresholdMs) {
+          listenRecorded = true;
+          recordListen(track);
+        }
+      } else {
+        lastListenTick = 0;
+      }
       state = {
         ...state,
         currentTime: active.currentTime || 0,
@@ -460,10 +515,12 @@ if (typeof window !== "undefined" && remoteEnabled) {
         playing: !active.paused,
       };
       notify();
-      if (Date.now() - lastReport > 1500) {
-        lastReport = Date.now();
+      if (nowMs - lastReport > 1500) {
+        lastReport = nowMs;
         void report();
       }
+    } else {
+      lastListenTick = 0;
     }
   }, 250);
 }

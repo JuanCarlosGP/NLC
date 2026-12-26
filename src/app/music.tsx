@@ -24,7 +24,7 @@ export default function MusicScreen() {
   const router = useRouter();
   const { t } = useI18n();
   const { source, ready } = useSettings();
-  const { playTracks, current } = usePlayer();
+  const { playTracks, current, shuffle, toggleShuffle } = usePlayer();
   const [albums, setAlbums] = useState<Album[]>([]);
   const [tracks, setTracks] = useState<Track[]>([]);
   const [loading, setLoading] = useState(true);
@@ -100,7 +100,12 @@ export default function MusicScreen() {
               <Text style={styles.solidText}>{t("common.play")}</Text>
             </Pressable>
             <Pressable
-              onPress={() => void playTracks(tracks, Math.floor(Math.random() * tracks.length))}
+              onPress={() => {
+                void (async () => {
+                  if (!shuffle) await toggleShuffle();
+                  await playTracks(tracks, Math.floor(Math.random() * tracks.length));
+                })();
+              }}
               style={({ pressed }) => [styles.btn, styles.ghost, { opacity: pressed ? 0.8 : 1 }]}
             >
               <Text style={styles.ghostText}>{t("common.shuffle")}</Text>

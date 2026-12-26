@@ -90,28 +90,29 @@ export function MiniPlayerTrack({ track }: { track: Track }) {
         openSheet();
         return;
       }
-      const pullDown = (dy > SWIPE_DOWN && dy >= Math.abs(dx)) || (vy > SWIPE_DOWN_VELOCITY && dy > TAP_SLOP);
+      const absX = Math.abs(dx);
+      const absY = Math.abs(dy);
+      const pullDown =
+        (dy > SWIPE_DOWN && dy >= absX * 0.85) ||
+        (vy > SWIPE_DOWN_VELOCITY && dy > TAP_SLOP && dy >= absX * 0.7);
       if (pullDown) {
         hideAndStop();
         return;
       }
       const goNext = dx < -SWIPE_DISTANCE || (vx < -SWIPE_VELOCITY && dx < -TAP_SLOP);
       const goPrev = dx > SWIPE_DISTANCE || (vx > SWIPE_VELOCITY && dx > TAP_SLOP);
-      if (goNext) skip(1);
-      else if (goPrev) skip(-1);
+      if (absX >= absY * 0.65) {
+        if (goNext) skip(1);
+        else if (goPrev) skip(-1);
+      }
     },
     [hideAndStop, openSheet, skip],
   );
 
   const followPan = useCallback(
     (dx: number, dy: number) => {
-      if (dy > 0 && dy >= Math.abs(dx)) {
-        translateY.value = dy;
-        translateX.value = 0;
-        return;
-      }
-      translateX.value = dx * 0.82;
-      translateY.value = 0;
+      translateX.value = dx * 0.85;
+      translateY.value = dy >= 0 ? dy * 0.85 : dy * 0.25;
     },
     [translateX, translateY],
   );
@@ -164,9 +165,19 @@ export function MiniPlayerTrack({ track }: { track: Track }) {
 
   useEffect(() => () => clearLongPress(), [clearLongPress]);
 
-  const shiftStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: translateX.value }, { translateY: translateY.value }],
-  }));
+  const shiftStyle = useAnimatedStyle(() => {
+    const rot = Math.max(-3.5, Math.min(3.5, translateX.value * 0.025));
+    const pull = Math.hypot(translateX.value, Math.max(0, translateY.value));
+    const opacity = Math.max(0.65, 1 - pull / 260);
+    return {
+      opacity,
+      transform: [
+        { translateX: translateX.value },
+        { translateY: translateY.value },
+        { rotate: `${rot}deg` },
+      ],
+    };
+  });
 
   return (
     <Reanimated.View

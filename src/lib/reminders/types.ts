@@ -75,6 +75,26 @@ export const WEEKDAY_NAME: Record<number, string> = {
   },
 };
 
+export function encodeWeekdays(days: number[]): number {
+  let mask = 0;
+  for (const d of days) {
+    if (d >= 1 && d <= 7) mask |= 1 << (d - 1);
+  }
+  return 100 + mask;
+}
+
+export function decodeWeekdays(frequency: ReminderFrequency, weekday: number | null): number[] {
+  if (frequency === "daily") return [...WEEKDAY_IDS];
+  if (frequency === "weekdays") return [2, 3, 4, 5, 6];
+  if (frequency === "once") return [];
+  if (weekday != null && weekday >= 100) {
+    const mask = weekday - 100;
+    return WEEKDAY_IDS.filter((id) => (mask & (1 << (id - 1))) !== 0);
+  }
+  if (weekday != null && weekday >= 1 && weekday <= 7) return [weekday];
+  return [2];
+}
+
 export function formatReminderTime(hour: number, minute: number): string {
   return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
 }
@@ -84,7 +104,15 @@ export function formatReminderWhen(reminder: ProdReminder): string {
   if (reminder.frequency === "daily") return t("reminders.dailyAt", { time });
   if (reminder.frequency === "weekdays") return t("reminders.weekdaysAt", { time });
   if (reminder.frequency === "weekly") {
-    const day = weekdayName(reminder.weekday ?? 2);
+    const days = decodeWeekdays("weekly", reminder.weekday);
+    if (days.length === 7) return t("reminders.dailyAt", { time });
+    if (days.length === 5 && [2, 3, 4, 5, 6].every((d) => days.includes(d))) {
+      return t("reminders.weekdaysAt", { time });
+    }
+    if (days.length > 1) {
+      return `${days.map((d) => weekdayLetter(d)).join(", ")} · ${time}`;
+    }
+    const day = weekdayName(days[0] ?? 2);
     return t("reminders.weeklyAt", { day, time });
   }
   if (reminder.onceAt != null) {

@@ -3,12 +3,13 @@ import { createStyles } from "@/lib/appearance/density";
 import { useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Text } from "@/components/ui/themed-text";
-import { Check, Circle, CircleDot, Star, Trash2 } from "lucide-react-native";
+import { Calendar, Check, Circle, CircleDot, Star, Trash2 } from "lucide-react-native";
 import { BottomSheet } from "@/components/layout/bottom-sheet";
 import { SheetScrollView } from "@/components/layout/sheet-scroll-view";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useI18n } from "@/lib/i18n/context";
-import { useProductivity } from "@/lib/productivity/productivity-context";
+import { dueNextWeek, dueToday, dueTomorrow } from "@/lib/productivity/dates";
+import { useActiveProjects, useProductivity } from "@/lib/productivity/productivity-context";
 import { useTaskActions } from "@/lib/productivity/task-actions-context";
 import { projectDisplayName, STATUS_LABEL, TASK_STATUSES, type TaskStatus } from "@/lib/productivity/types";
 import { triggerUiHaptic } from "@/lib/ui-haptics";
@@ -29,7 +30,7 @@ export function TaskActionsSheet() {
       open={open}
       onOpenChange={setOpen}
       accessibilityCloseLabel={t("focus.closeTaskActions")}
-      viewportRatio={0.52}
+      viewportRatio={0.68}
     >
       {task ? <TaskActionsBody taskId={task.id} onClose={() => setOpen(false)} /> : null}
     </BottomSheet>
@@ -39,7 +40,8 @@ export function TaskActionsSheet() {
 function TaskActionsBody({ taskId, onClose }: { taskId: string; onClose: () => void }) {
   useThemeId();
   const { t } = useI18n();
-  const { tasks, projects, updateTask, deleteTask } = useProductivity();
+  const { tasks, updateTask, deleteTask } = useProductivity();
+  const projects = useActiveProjects();
   const task = tasks.find((item) => item.id === taskId);
   const project = task ? projects.find((item) => item.id === task.projectId) : null;
   const [confirm, setConfirm] = useState(false);
@@ -92,6 +94,60 @@ function TaskActionsBody({ taskId, onClose }: { taskId: string; onClose: () => v
           label={task.starred ? t("focus.unstar") : t("focus.star")}
           onPress={() => closeAfter(() => updateTask(task.id, { starred: !task.starred }))}
         />
+        <View style={styles.rule} />
+        <View style={styles.section}>
+          <View style={styles.sectionHead}>
+            <Calendar color={colors.muted} size={15} strokeWidth={1.8} />
+            <Text style={styles.sectionLabel}>{t("focus.date")}</Text>
+          </View>
+          <View style={styles.chips}>
+            {(
+              [
+                [t("dates.today"), dueToday()],
+                [t("dates.tomorrow"), dueTomorrow()],
+                [t("focus.nextWeek"), dueNextWeek()],
+                [t("dates.noDate"), null],
+              ] as const
+            ).map(([label, value]) => (
+              <Pressable
+                key={label}
+                onPress={() => closeAfter(() => updateTask(task.id, { dueAt: value }))}
+                style={({ pressed }) => [styles.chip, { opacity: pressed ? 0.7 : 1 }]}
+              >
+                <Text style={styles.chipText}>{label}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+        {projects.length > 1 ? (
+          <View style={styles.section}>
+            <Text style={styles.sectionLabel}>{t("focus.project")}</Text>
+            <View style={styles.chips}>
+              {projects.map((item) => {
+                const active = item.id === task.projectId;
+                return (
+                  <Pressable
+                    key={item.id}
+                    onPress={() => {
+                      if (!active) closeAfter(() => updateTask(task.id, { projectId: item.id }));
+                    }}
+                    style={({ pressed }) => [
+                      styles.chip,
+                      active && styles.chipActive,
+                      { opacity: pressed ? 0.7 : 1 },
+                    ]}
+                  >
+                    <View style={[styles.chipDot, { backgroundColor: item.color }]} />
+                    <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                      {projectDisplayName(item)}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        ) : null}
+        <View style={styles.rule} />
         <ActionRow
           icon={<Trash2 color={colors.danger} size={20} strokeWidth={1.8} />}
           label={t("common.delete")}
@@ -202,4 +258,53 @@ const styles = createStyles(() => ({
     color: colors.ink,
   },
   labelDanger: { color: colors.danger },
+  section: {
+    gap: 8,
+    paddingVertical: 6,
+  },
+  sectionHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  sectionLabel: {
+    fontFamily: fonts.sansMedium,
+    fontSize: 12,
+    color: colors.muted,
+    textTransform: "uppercase",
+    letterSpacing: 0.6,
+  },
+  chips: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  chip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.rule,
+    backgroundColor: colors.sheet,
+  },
+  chipActive: {
+    borderColor: colors.ink,
+    backgroundColor: colors.ink,
+  },
+  chipDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 999,
+  },
+  chipText: {
+    fontFamily: fonts.sansMedium,
+    fontSize: 13,
+    color: colors.inkSoft,
+  },
+  chipTextActive: {
+    color: colors.void,
+  },
 }));

@@ -3,10 +3,11 @@ import { createStyles } from "@/lib/appearance/density";
 import { useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 import { Text, TextInput } from "@/components/ui/themed-text";
+import { Star } from "lucide-react-native";
 import { BottomSheet } from "@/components/layout/bottom-sheet";
 import { SheetScrollView } from "@/components/layout/sheet-scroll-view";
 import { useI18n } from "@/lib/i18n/context";
-import { dueToday, dueTomorrow } from "@/lib/productivity/dates";
+import { dueNextWeek, dueToday, dueTomorrow, parseIsoDate } from "@/lib/productivity/dates";
 import { useActiveProjects, useProductivity } from "@/lib/productivity/productivity-context";
 import { INBOX_PROJECT_ID, projectDisplayName } from "@/lib/productivity/types";
 import { triggerUiHaptic } from "@/lib/ui-haptics";
@@ -55,12 +56,14 @@ function TaskComposerBody({
 }) {
   useThemeId();
   const { t } = useI18n();
-  const { createTask } = useProductivity();
+  const { createTask, updateTask } = useProductivity();
   const projects = useActiveProjects();
   const [title, setTitle] = useState("");
   const [notes, setNotes] = useState("");
   const [projectId, setProjectId] = useState(defaultProjectId || INBOX_PROJECT_ID);
-  const [due, setDue] = useState<"none" | "today" | "tomorrow">(defaultDue);
+  const [due, setDue] = useState<"none" | "today" | "tomorrow" | "nextWeek" | "custom">(defaultDue);
+  const [customDate, setCustomDate] = useState("");
+  const [starred, setStarred] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -69,19 +72,35 @@ function TaskComposerBody({
     setNotes("");
     setProjectId(defaultProjectId || INBOX_PROJECT_ID);
     setDue(defaultDue);
+    setCustomDate("");
+    setStarred(false);
     setBusy(false);
   }, [defaultDue, defaultProjectId, open]);
+
+  const resolvedDueAt =
+    due === "today"
+      ? dueToday()
+      : due === "tomorrow"
+        ? dueTomorrow()
+        : due === "nextWeek"
+          ? dueNextWeek()
+          : due === "custom"
+            ? parseIsoDate(customDate)
+            : null;
 
   async function submit() {
     if (!title.trim() || busy) return;
     setBusy(true);
     try {
-      await createTask({
+      const created = await createTask({
         title,
         notes,
         projectId,
-        dueAt: due === "today" ? dueToday() : due === "tomorrow" ? dueTomorrow() : null,
+        dueAt: resolvedDueAt,
       });
+      if (starred) {
+        await updateTask(created.id, { starred: true });
+      }
       triggerUiHaptic();
       onDone();
     } finally {
@@ -136,6 +155,7 @@ function TaskComposerBody({
             ["none", t("dates.noDate")],
             ["today", t("dates.today")],
             ["tomorrow", t("dates.tomorrow")],
+            ["nextWeek", t("focus.nextWeek")],
           ] as const
         ).map(([id, label]) => {
           const active = due === id;
@@ -152,7 +172,32 @@ function TaskComposerBody({
             </Pressable>
           );
         })}
+        <Pressable
+          onPress={() => {
+            triggerUiHaptic();
+            setStarred((value) => !value);
+          }}
+          style={[styles.chip, starred && styles.chipOn]}
+        >
+          <Star
+            size={14}
+            color={starred ? colors.void : colors.accent}
+            fill={starred ? colors.void : "transparent"}
+            strokeWidth={1.8}
+          />
+          <Text style={[styles.chipLabel, starred && styles.chipLabelOn]}>{t("focus.star")}</Text>
+        </Pressable>
       </View>
+      <TextInput
+        value={customDate}
+        onChangeText={(value) => {
+          setCustomDate(value);
+          if (parseIsoDate(value) != null) setDue("custom");
+        }}
+        placeholder={t("focus.customDate")}
+        placeholderTextColor={colors.muted}
+        style={styles.input}
+      />
       <Pressable
         accessibilityRole="button"
         disabled={!title.trim() || busy}

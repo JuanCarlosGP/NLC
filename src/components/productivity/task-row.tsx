@@ -2,10 +2,12 @@ import { useThemeId } from "@/lib/appearance/use-theme-id";
 import { createStyles } from "@/lib/appearance/density";
 import { Platform, Pressable, View } from "react-native";
 import { Text } from "@/components/ui/themed-text";
-import { Star } from "lucide-react-native";
+import { Check, MoreHorizontal, Star } from "lucide-react-native";
 import { formatDue, isOverdue } from "@/lib/productivity/dates";
-import type { ProdProject, ProdTask } from "@/lib/productivity/types";
-import { triggerSelectionUiHaptic } from "@/lib/ui-haptics";
+import { useI18n } from "@/lib/i18n/context";
+import { useProductivity } from "@/lib/productivity/productivity-context";
+import { projectDisplayName, type ProdProject, type ProdTask } from "@/lib/productivity/types";
+import { triggerSelectionUiHaptic, triggerUiHaptic } from "@/lib/ui-haptics";
 import { colors, fonts, layout } from "@/lib/theme";
 
 
@@ -23,9 +25,15 @@ export function TaskRow({
   onLongPress?: () => void;
 }) {
   useThemeId();
+  const { t } = useI18n();
+  const { updateTask } = useProductivity();
   const overdue = isOverdue(task.dueAt, task.status);
   const due = task.dueAt != null ? formatDue(task.dueAt) : null;
-  const subtitle = [project?.name, due].filter(Boolean).join(" · ");
+  const projectLabel = project ? projectDisplayName(project) : null;
+  const subtitle = [projectLabel, due].filter(Boolean).join(" · ");
+  const done = task.status === "done";
+  const doing = task.status === "doing";
+  const accent = project?.color ?? colors.ruleLight;
 
   return (
     <Pressable
@@ -49,18 +57,80 @@ export function TaskRow({
         Platform.OS !== "android" && pressed ? styles.pressed : null,
       ]}
     >
-      <View style={[styles.dot, { backgroundColor: project?.color ?? colors.ruleLight }]} />
+      <Pressable
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: done }}
+        accessibilityLabel={done ? t("focus.markTodo") : t("focus.markDone")}
+        hitSlop={8}
+        onPress={(event) => {
+          event.stopPropagation?.();
+          triggerUiHaptic();
+          void updateTask(task.id, { status: done ? "todo" : "done" });
+        }}
+        style={[
+          styles.check,
+          { borderColor: done ? colors.accent : accent },
+          done && styles.checkDone,
+        ]}
+      >
+        {done ? (
+          <Check size={12} color={colors.accentText} strokeWidth={2.6} />
+        ) : doing ? (
+          <View style={[styles.doingDot, { backgroundColor: accent }]} />
+        ) : null}
+      </Pressable>
+
       <View style={styles.meta}>
-        <Text style={[styles.title, task.status === "done" && styles.titleDone]} numberOfLines={2}>
+        <Text style={[styles.title, done && styles.titleDone]} numberOfLines={2}>
           {task.title}
         </Text>
+        {!compact && task.notes.trim() ? (
+          <Text style={styles.notes} numberOfLines={1}>
+            {task.notes.trim()}
+          </Text>
+        ) : null}
         {subtitle ? (
           <Text style={[styles.sub, overdue && styles.subOverdue]} numberOfLines={1}>
             {subtitle}
           </Text>
         ) : null}
       </View>
-      {task.starred ? <Star color={colors.accent} fill={colors.accent} size={14} /> : null}
+
+      <View style={styles.actions}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={task.starred ? t("focus.unstar") : t("focus.star")}
+          hitSlop={6}
+          onPress={(event) => {
+            event.stopPropagation?.();
+            triggerSelectionUiHaptic();
+            void updateTask(task.id, { starred: !task.starred });
+          }}
+          style={({ pressed }) => [styles.actionBtn, { opacity: pressed ? 0.6 : task.starred ? 1 : 0.45 }]}
+        >
+          <Star
+            color={task.starred ? colors.accent : colors.muted}
+            fill={task.starred ? colors.accent : "transparent"}
+            size={15}
+            strokeWidth={1.8}
+          />
+        </Pressable>
+        {onLongPress ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t("focus.moreOptions")}
+            hitSlop={6}
+            onPress={(event) => {
+              event.stopPropagation?.();
+              triggerSelectionUiHaptic();
+              onLongPress();
+            }}
+            style={({ pressed }) => [styles.actionBtn, { opacity: pressed ? 0.6 : 0.7 }]}
+          >
+            <MoreHorizontal color={colors.muted} size={16} strokeWidth={1.8} />
+          </Pressable>
+        ) : null}
+      </View>
     </Pressable>
   );
 }
@@ -90,15 +160,41 @@ const styles = createStyles(() => ({
     backgroundColor: colors.sheetRaised,
   },
   pressed: { opacity: 0.8 },
-  dot: {
+  check: {
+    width: 20,
+    height: 20,
+    borderRadius: 999,
+    borderWidth: 1.8,
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 2,
+    flexShrink: 0,
+  },
+  checkDone: {
+    backgroundColor: colors.accent,
+    borderColor: colors.accent,
+  },
+  doingDot: {
     width: 8,
     height: 8,
     borderRadius: 999,
-    marginTop: 6,
   },
-  meta: { flex: 1, gap: 2 },
+  meta: { flex: 1, gap: 2, minWidth: 0 },
   title: { fontFamily: fonts.sansMedium, fontSize: 15, color: colors.ink },
   titleDone: { color: colors.muted, textDecorationLine: "line-through" },
+  notes: { fontFamily: fonts.sans, fontSize: 12, color: colors.inkSoft },
   sub: { fontFamily: fonts.sans, fontSize: 12, color: colors.muted },
   subOverdue: { color: colors.danger },
+  actions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+    flexShrink: 0,
+  },
+  actionBtn: {
+    width: 28,
+    height: 28,
+    alignItems: "center",
+    justifyContent: "center",
+  },
 }));

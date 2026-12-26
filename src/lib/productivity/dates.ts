@@ -23,6 +23,35 @@ export function dueTomorrow(): number {
   return hasPhoneClock() ? phoneDayStart(phoneNow(), 1) : startOfDay() + DAY_MS;
 }
 
+export function dueNextWeek(): number {
+  return hasPhoneClock() ? phoneDayStart(phoneNow(), 7) : startOfDay() + 7 * DAY_MS;
+}
+
+export function parseIsoDate(input: string): number | null {
+  const m = input.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const date = new Date(year, month - 1, day, 0, 0, 0, 0);
+  if (
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day
+  ) {
+    return null;
+  }
+  return startOfDay(date.getTime());
+}
+
+export function toIsoDate(dueAt: number): string {
+  const d = new Date(dueAt);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
 export function isDueToday(dueAt: number | null): boolean {
   if (dueAt == null) return false;
   const start = startOfDay();

@@ -12,7 +12,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useI18n } from "@/lib/i18n/context";
 import { projectHref } from "@/lib/library/href";
 import { useActiveProjects, useProductivity, useVisibleTasks } from "@/lib/productivity/productivity-context";
-import { INBOX_PROJECT_ID } from "@/lib/productivity/types";
+import { INBOX_PROJECT_ID, projectDisplayName } from "@/lib/productivity/types";
 import { triggerUiHaptic } from "@/lib/ui-haptics";
 import { colors, type } from "@/lib/theme";
 
@@ -68,7 +68,7 @@ export default function ProjectsScreen() {
           {projects.map((project) => (
             <SeriesRow
               key={project.id}
-              title={project.name}
+              title={projectDisplayName(project)}
               subtitle={countFor(project.id)}
               onPress={() => router.push(projectHref(project.id))}
               onLongPress={
@@ -89,7 +89,7 @@ export default function ProjectsScreen() {
               {archived.map((project) => (
                 <SeriesRow
                   key={project.id}
-                  title={project.name}
+                  title={projectDisplayName(project)}
                   subtitle={t("projects.restoreHint")}
                   onPress={() => void archiveProject(project.id, false)}
                   onLongPress={() => void archiveProject(project.id, false)}

@@ -31,8 +31,8 @@ export function lockScreenMetadata(track: Track, artworkUrl?: string | null) {
 export const LOCK_SCREEN_OPTIONS = {
   showSeekForward: false,
   showSeekBackward: false,
-  showNextTrack: true,
-  showPreviousTrack: true,
+  showNextTrack: false,
+  showPreviousTrack: false,
 };
 
 export async function resolveLockScreenArtwork(track: Track): Promise<string | undefined> {

@@ -10,23 +10,16 @@ import { useI18n } from "@/lib/i18n/context";
 import { dueToday, dueTomorrow, startOfDay } from "@/lib/productivity/dates";
 import { useReminders } from "@/lib/reminders/reminders-context";
 import {
-  FREQUENCIES,
-  FREQUENCY_LABEL,
   WEEKDAYS,
+  WEEKDAY_IDS,
+  decodeWeekdays,
+  encodeWeekdays,
   formatReminderTime,
   type ProdReminder,
   type ReminderFrequency,
 } from "@/lib/reminders/types";
 import { triggerUiHaptic } from "@/lib/ui-haptics";
 import { colors, fonts, type } from "@/lib/theme";
-
-const TIME_PRESETS = [
-  [8, 0],
-  [9, 0],
-  [13, 0],
-  [18, 0],
-  [21, 0],
-] as const;
 
 export function ReminderComposerSheet({
   open,
@@ -67,8 +60,9 @@ function ReminderComposerBody({
   const [body, setBody] = useState("");
   const [hour, setHour] = useState(9);
   const [minute, setMinute] = useState(0);
-  const [frequency, setFrequency] = useState<ReminderFrequency>("daily");
-  const [weekday, setWeekday] = useState(2);
+  const [timeText, setTimeText] = useState("09:00");
+  const [isOnce, setIsOnce] = useState(false);
+  const [days, setDays] = useState<number[]>([...WEEKDAY_IDS]);
   const [onceDay, setOnceDay] = useState<"today" | "tomorrow">("today");
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -77,38 +71,84 @@ function ReminderComposerBody({
     if (!open) return;
     setTitle(reminder?.title ?? "");
     setBody(reminder?.body ?? "");
-    setHour(reminder?.hour ?? 9);
-    setMinute(reminder?.minute ?? 0);
-    setFrequency(reminder?.frequency ?? "daily");
-    setWeekday(reminder?.weekday ?? 2);
+    const nextHour = reminder?.hour ?? 9;
+    const nextMinute = reminder?.minute ?? 0;
+    setHour(nextHour);
+    setMinute(nextMinute);
+    setTimeText(formatReminderTime(nextHour, nextMinute));
+    const once = reminder?.frequency === "once";
+    setIsOnce(once);
+    setDays(
+      reminder && !once
+        ? decodeWeekdays(reminder.frequency, reminder.weekday)
+        : [...WEEKDAY_IDS],
+    );
     setOnceDay(reminder?.onceAt != null && reminder.onceAt >= dueTomorrow() ? "tomorrow" : "today");
     setBusy(false);
     setConfirmDelete(false);
   }, [open, reminder]);
 
+  function toggleDay(dayId: number) {
+    triggerUiHaptic();
+    setIsOnce(false);
+    setDays((prev) =>
+      prev.includes(dayId)
+        ? prev.filter((d) => d !== dayId)
+        : WEEKDAY_IDS.filter((id) => id === dayId || prev.includes(id)),
+    );
+  }
+
   function stepTime(delta: number) {
     triggerUiHaptic();
     const total = hour * 60 + minute + delta;
     const wrapped = ((total % (24 * 60)) + 24 * 60) % (24 * 60);
-    setHour(Math.floor(wrapped / 60));
-    setMinute(wrapped % 60);
+    const nextHour = Math.floor(wrapped / 60);
+    const nextMinute = wrapped % 60;
+    setHour(nextHour);
+    setMinute(nextMinute);
+    setTimeText(formatReminderTime(nextHour, nextMinute));
+  }
+
+  function handleTimeChange(value: string) {
+    setTimeText(value);
+    const m = value.trim().match(/^([01]?\d|2[0-3]):([0-5]\d)$/);
+    if (m) {
+      setHour(Number(m[1]));
+      setMinute(Number(m[2]));
+    }
   }
 
   async function submit() {
     if (!title.trim() || busy) return;
     setBusy(true);
     try {
-      const onceAt =
-        frequency === "once"
-          ? resolveOnceAt(onceDay, hour, minute)
-          : null;
+      const effectiveOnce = isOnce || days.length === 0;
+      let frequency: ReminderFrequency = "daily";
+      let weekday: number | null = null;
+      let onceAt: number | null = null;
+
+      if (effectiveOnce) {
+        frequency = "once";
+        onceAt = resolveOnceAt(onceDay, hour, minute);
+      } else if (days.length === 7) {
+        frequency = "daily";
+      } else if (days.length === 5 && [2, 3, 4, 5, 6].every((d) => days.includes(d))) {
+        frequency = "weekdays";
+      } else if (days.length === 1) {
+        frequency = "weekly";
+        weekday = days[0]!;
+      } else {
+        frequency = "weekly";
+        weekday = encodeWeekdays(days);
+      }
+
       const payload = {
         title,
         body,
         hour,
         minute,
         frequency,
-        weekday: frequency === "weekly" ? weekday : null,
+        weekday,
         onceAt,
         enabled: reminder?.enabled ?? true,
       };
@@ -143,29 +183,43 @@ function ReminderComposerBody({
           style={[styles.input, styles.notes]}
         />
 
-        <Text style={type.label}>{t("reminders.frequency")}</Text>
-        <View style={styles.chips}>
-          {FREQUENCIES.map((id) => {
-            const active = frequency === id;
+        <Text style={[type.label, styles.centerLabel]}>{t("reminders.day")}</Text>
+        <View style={styles.daysRow}>
+          {WEEKDAYS.map((day) => {
+            const active = !isOnce && days.includes(day.id);
             return (
               <Pressable
-                key={id}
-                onPress={() => {
-                  triggerUiHaptic();
-                  setFrequency(id);
-                }}
-                style={[styles.chip, active && styles.chipOn]}
+                key={day.id}
+                onPress={() => toggleDay(day.id)}
+                style={({ pressed }) => [
+                  styles.dayChip,
+                  active && styles.dayChipOn,
+                  { opacity: pressed ? 0.8 : 1 },
+                ]}
               >
-                <Text style={[styles.chipLabel, active && styles.chipLabelOn]}>{FREQUENCY_LABEL[id]}</Text>
+                <Text style={[styles.dayChipLabel, active && styles.dayChipLabelOn]}>{day.label}</Text>
               </Pressable>
             );
           })}
         </View>
+        <View style={styles.centeredChips}>
+          <Pressable
+            onPress={() => {
+              triggerUiHaptic();
+              setIsOnce((prev) => !prev);
+            }}
+            style={[styles.chip, (isOnce || days.length === 0) && styles.chipOn]}
+          >
+            <Text style={[styles.chipLabel, (isOnce || days.length === 0) && styles.chipLabelOn]}>
+              {t("reminders.once")}
+            </Text>
+          </Pressable>
+        </View>
 
-        {frequency === "once" ? (
+        {isOnce || days.length === 0 ? (
           <>
-            <Text style={type.label}>{t("reminders.when")}</Text>
-            <View style={styles.chips}>
+            <Text style={[type.label, styles.centerLabel]}>{t("reminders.when")}</Text>
+            <View style={styles.centeredChips}>
               {(
                 [
                   ["today", t("dates.today")],
@@ -187,30 +241,7 @@ function ReminderComposerBody({
           </>
         ) : null}
 
-        {frequency === "weekly" ? (
-          <>
-            <Text style={type.label}>{t("reminders.day")}</Text>
-            <View style={styles.chips}>
-              {WEEKDAYS.map((day) => {
-                const active = weekday === day.id;
-                return (
-                  <Pressable
-                    key={day.id}
-                    onPress={() => {
-                      triggerUiHaptic();
-                      setWeekday(day.id);
-                    }}
-                    style={[styles.dayChip, active && styles.chipOn]}
-                  >
-                    <Text style={[styles.chipLabel, active && styles.chipLabelOn]}>{day.label}</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </>
-        ) : null}
-
-        <Text style={type.label}>{t("reminders.time")}</Text>
+        <Text style={[type.label, styles.centerLabel]}>{t("reminders.time")}</Text>
         <View style={styles.timeRow}>
           <Pressable
             accessibilityLabel={t("reminders.minus15")}
@@ -219,7 +250,15 @@ function ReminderComposerBody({
           >
             <Text style={styles.stepText}>−</Text>
           </Pressable>
-          <Text style={styles.time}>{formatReminderTime(hour, minute)}</Text>
+          <TextInput
+            value={timeText}
+            onChangeText={handleTimeChange}
+            onBlur={() => setTimeText(formatReminderTime(hour, minute))}
+            accessibilityLabel={t("reminders.time")}
+            keyboardType="numbers-and-punctuation"
+            maxLength={5}
+            style={styles.time}
+          />
           <Pressable
             accessibilityLabel={t("reminders.plus15")}
             onPress={() => stepTime(15)}
@@ -227,24 +266,6 @@ function ReminderComposerBody({
           >
             <Text style={styles.stepText}>+</Text>
           </Pressable>
-        </View>
-        <View style={styles.chips}>
-          {TIME_PRESETS.map(([h, m]) => {
-            const active = hour === h && minute === m;
-            return (
-              <Pressable
-                key={`${h}:${m}`}
-                onPress={() => {
-                  triggerUiHaptic();
-                  setHour(h);
-                  setMinute(m);
-                }}
-                style={[styles.chip, active && styles.chipOn]}
-              >
-                <Text style={[styles.chipLabel, active && styles.chipLabelOn]}>{formatReminderTime(h, m)}</Text>
-              </Pressable>
-            );
-          })}
         </View>
 
         <Pressable
@@ -316,9 +337,20 @@ const styles = createStyles(() => ({
     minHeight: 64,
     textAlignVertical: "top",
   },
-  chips: {
+  centerLabel: {
+    textAlign: "center",
+    marginTop: 4,
+  },
+  daysRow: {
     flexDirection: "row",
     flexWrap: "wrap",
+    justifyContent: "center",
+    gap: 8,
+  },
+  centeredChips: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "center",
     gap: 8,
   },
   chip: {
@@ -327,19 +359,31 @@ const styles = createStyles(() => ({
     borderWidth: 1,
     borderColor: colors.rule,
     borderRadius: 999,
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     paddingVertical: 8,
     backgroundColor: colors.sheet,
   },
   dayChip: {
-    width: 40,
-    height: 40,
+    width: 42,
+    height: 42,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
     borderColor: colors.rule,
     borderRadius: 999,
-    backgroundColor: colors.sheet,
+    backgroundColor: colors.sheetRaised,
+  },
+  dayChipOn: {
+    backgroundColor: colors.accent,
+    borderColor: colors.accent,
+  },
+  dayChipLabel: {
+    fontFamily: fonts.sansSemiBold,
+    fontSize: 13,
+    color: colors.inkSoft,
+  },
+  dayChipLabelOn: {
+    color: colors.accentText,
   },
   chipOn: {
     backgroundColor: colors.ink,

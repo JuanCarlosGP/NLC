@@ -488,42 +488,57 @@ html:has([data-nlc-ui="desktop-workspace"]) .nlc-player-buttons .nlc-desktop-ico
 html:has([data-nlc-ui="desktop-workspace"]) .nlc-desktop-toolbar strong {
   font-weight: 500;
 }
-html:has([data-nlc-ui="desktop-workspace"]) [data-nlc-ui="cover-rail"],
-html:has([data-nlc-ui="desktop-workspace"]) [data-nlc-ui="cover-rail"] > div {
+html [data-nlc-ui="cover-rail"],
+html [data-nlc-ui="cover-rail"] > div,
+html [data-nlc-ui="listen-lead"],
+html [data-nlc-ui="listen-lead"] > div,
+html [data-nlc-ui="home-rail"],
+html [data-nlc-ui="home-rail"] > div {
   scrollbar-width: thin;
   scrollbar-color: #3a3a3a transparent;
 }
-html:has([data-nlc-ui="desktop-workspace"]) [data-nlc-ui="cover-rail"]::-webkit-scrollbar,
-html:has([data-nlc-ui="desktop-workspace"]) [data-nlc-ui="cover-rail"] > div::-webkit-scrollbar {
+html [data-nlc-ui="cover-rail"]::-webkit-scrollbar,
+html [data-nlc-ui="cover-rail"] > div::-webkit-scrollbar,
+html [data-nlc-ui="listen-lead"]::-webkit-scrollbar,
+html [data-nlc-ui="listen-lead"] > div::-webkit-scrollbar,
+html [data-nlc-ui="home-rail"]::-webkit-scrollbar,
+html [data-nlc-ui="home-rail"] > div::-webkit-scrollbar {
   height: 8px;
 }
-html:has([data-nlc-ui="desktop-workspace"]) [data-nlc-ui="cover-rail"]::-webkit-scrollbar-thumb,
-html:has([data-nlc-ui="desktop-workspace"]) [data-nlc-ui="cover-rail"] > div::-webkit-scrollbar-thumb {
+html [data-nlc-ui="cover-rail"]::-webkit-scrollbar-thumb,
+html [data-nlc-ui="cover-rail"] > div::-webkit-scrollbar-thumb,
+html [data-nlc-ui="listen-lead"]::-webkit-scrollbar-thumb,
+html [data-nlc-ui="listen-lead"] > div::-webkit-scrollbar-thumb,
+html [data-nlc-ui="home-rail"]::-webkit-scrollbar-thumb,
+html [data-nlc-ui="home-rail"] > div::-webkit-scrollbar-thumb {
   background: #3a3a3a;
+  border-radius: 4px;
 }
-html:has([data-nlc-ui="desktop-workspace"]),
-html:has([data-nlc-ui="desktop-workspace"]) * {
+html,
+html * {
   scrollbar-width: thin;
   scrollbar-color: #3a3a3a transparent;
 }
-html:has([data-nlc-ui="desktop-workspace"]) ::-webkit-scrollbar {
+html ::-webkit-scrollbar {
   width: 10px;
   height: 8px;
 }
-html:has([data-nlc-ui="desktop-workspace"]) ::-webkit-scrollbar-track {
+html ::-webkit-scrollbar-track {
   background: transparent;
 }
-html:has([data-nlc-ui="desktop-workspace"]) ::-webkit-scrollbar-thumb {
+html ::-webkit-scrollbar-thumb {
   background: #2e2e2e;
+  border-radius: 4px;
   border: 2px solid transparent;
   background-clip: padding-box;
 }
-html:has([data-nlc-ui="desktop-workspace"]) ::-webkit-scrollbar-thumb:hover {
+html ::-webkit-scrollbar-thumb:hover {
   background: #4a4a4a;
+  border-radius: 4px;
   border: 2px solid transparent;
   background-clip: padding-box;
 }
-html:has([data-nlc-ui="desktop-workspace"]) ::-webkit-scrollbar-corner {
+html ::-webkit-scrollbar-corner {
   background: transparent;
 }
 html:has([data-nlc-ui="desktop-workspace"]) .nlc-player-play {

@@ -110,6 +110,7 @@ export default {
       ],
     ],
     web: {
+      favicon: "./assets/icon.png",
       // "server" makes GET / HTML; Expo Go then fails to load the native bundle.
       output: process.env.EXPO_PUBLIC_NLC_WEB_REMOTE === "1" ? "single" : easBuild || process.env.EXPO_PUBLIC_NLC_DEMO === "1" ? "server" : "single",
     },

@@ -8,7 +8,7 @@ import { Star } from "lucide-react-native";
 import { Screen } from "@/components/ui/screen";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useI18n } from "@/lib/i18n/context";
-import { dueToday, dueTomorrow, formatDue, isOverdue } from "@/lib/productivity/dates";
+import { dueNextWeek, dueToday, dueTomorrow, formatDue, isOverdue, parseIsoDate, toIsoDate } from "@/lib/productivity/dates";
 import { libraryParamId } from "@/lib/library/href";
 import { useActiveProjects, useProductivity } from "@/lib/productivity/productivity-context";
 import { projectDisplayName, STATUS_LABEL, TASK_STATUSES } from "@/lib/productivity/types";
@@ -27,6 +27,7 @@ export default function TaskScreen() {
   const project = task ? projects.find((item) => item.id === task.projectId) : undefined;
   const [title, setTitle] = useState(task?.title ?? "");
   const [notes, setNotes] = useState(task?.notes ?? "");
+  const [customDate, setCustomDate] = useState(task?.dueAt != null ? toIsoDate(task.dueAt) : "");
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -34,7 +35,8 @@ export default function TaskScreen() {
     if (!task) return;
     setTitle(task.title);
     setNotes(task.notes);
-  }, [task?.id, task?.title, task?.notes]);
+    setCustomDate(task.dueAt != null ? toIsoDate(task.dueAt) : "");
+  }, [task?.id, task?.title, task?.notes, task?.dueAt]);
 
   if (!ready) {
     return (
@@ -132,6 +134,7 @@ export default function TaskScreen() {
             [null, t("dates.noDate")],
             [dueToday(), todayLabel],
             [dueTomorrow(), tomorrowLabel],
+            [dueNextWeek(), t("focus.nextWeek")],
           ] as const
         ).map(([value, label]) => {
           const active =
@@ -154,9 +157,17 @@ export default function TaskScreen() {
           );
         })}
       </View>
-      {current.dueAt != null && formatDue(current.dueAt) !== todayLabel && formatDue(current.dueAt) !== tomorrowLabel ? (
-        <Text style={[type.meta, overdue && styles.overdue]}>{formatDue(current.dueAt)}</Text>
-      ) : null}
+      <TextInput
+        value={customDate}
+        onChangeText={(value) => {
+          setCustomDate(value);
+          const parsed = parseIsoDate(value);
+          if (parsed != null) void updateTask(current.id, { dueAt: parsed });
+        }}
+        placeholder={t("focus.customDate")}
+        placeholderTextColor={colors.muted}
+        style={styles.dateInput}
+      />
 
       <Text style={type.label}>{t("focus.project")}</Text>
       <View style={styles.chips}>
@@ -293,6 +304,18 @@ const styles = createStyles(() => ({
     width: 8,
     height: 8,
     borderRadius: 999,
+  },
+  dateInput: {
+    borderWidth: 1,
+    borderColor: colors.rule,
+    backgroundColor: colors.sheet,
+    color: colors.ink,
+    fontFamily: fonts.sans,
+    fontSize: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 8,
+    maxWidth: 180,
   },
   notes: {
     borderWidth: 1,

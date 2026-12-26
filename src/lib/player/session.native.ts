@@ -14,7 +14,7 @@ import { createVideoClient } from "@/lib/video/source";
 import { loadNasSettings, loadNasPassword } from "@/lib/settings/storage.impl";
 import { getLocalUri, noteListen, pushRecent } from "@/lib/db/catalog.impl";
 import { publishWebEvent } from "@/lib/backend/native-module";
-import { LOCK_SCREEN_OPTIONS, lockScreenMetadata } from "./lock-screen";
+import { LOCK_SCREEN_OPTIONS, lockScreenMetadata, resolveLockScreenArtwork } from "./lock-screen";
 import { onLocalMoveLock } from "@/lib/local/move-lock";
 import { onLocalMoveRemap } from "@/lib/local/move/service";
 const KEY = "nlc.media-session.v1";
@@ -22,7 +22,7 @@ let lastPlaying=false;let lastEvent = 0; let lastRevision = -1; let saveQueue: P
 let sessionDb:ReturnType<typeof openIsolatedHealthDb>|null=null;
 function saveSession(state:MediaState){const value=JSON.stringify(state);const result=saveQueue.then(async()=>{const db=await (sessionDb??=openIsolatedHealthDb());await db.runAsync("INSERT OR REPLACE INTO meta(key,value) VALUES (?,?)",KEY,value);});saveQueue=result.catch(()=>{});return result;}
 export const mediaSession = createMediaSession({
- changed: state => { if (state.playing!==lastPlaying || state.revision !== lastRevision || Date.now() - lastEvent > 900) { lastEvent = Date.now(); lastRevision = state.revision;lastPlaying=state.playing; publishWebEvent({ type: "change", domain: "playback" }); } },
+ changed: state => { if (state.playing!==lastPlaying || state.revision !== lastRevision || (state.owner === "phone" && Date.now() - lastEvent > 900)) { lastEvent = Date.now(); lastRevision = state.revision;lastPlaying=state.playing; publishWebEvent({ type: "change", domain: "playback" }); } },
  save: saveSession,
  prepare: async (state, report) => {
   const settings = await loadNasSettings(), password = await loadNasPassword();
@@ -41,14 +41,53 @@ export const mediaSession = createMediaSession({
   await setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: true, interruptionMode: "doNotMix", interruptionModeAndroid: "doNotMix" });
   const track = state.queue[state.index]; const uri = await getLocalUri(track.id); const source = uri || await createMusicSource(settings, password).streamUrl(track.id);
   const player = createAudioPlayer(source, { updateInterval: 250 });
+  let sawPlayback = false;
+  let listenedMs = 0;
+  let lastTickAt = 0;
+  let listenRecorded = false;
   const subscription = player.addListener("playbackStatusUpdate", value => {
-    const isEnded = Boolean(value.didJustFinish || (!value.playing && value.duration > 0 && value.currentTime >= value.duration - 0.4));
+    const nowMs = Date.now();
+    if (value.playing) {
+      sawPlayback = true;
+      if (lastTickAt > 0) listenedMs += Math.min(1000, Math.max(0, nowMs - lastTickAt));
+      lastTickAt = nowMs;
+      const thresholdMs = value.duration > 0 && value.duration < 40 ? value.duration * 500 : 20000;
+      if (!listenRecorded && listenedMs >= thresholdMs) {
+        listenRecorded = true;
+        void serialize(async()=>{await assertWriteAvailable();await noteListen(track);}).catch(()=>{});
+      }
+    } else {
+      lastTickAt = 0;
+    }
+    const isEnded = Boolean(value.didJustFinish || (sawPlayback && !value.playing && value.duration > 0.5 && value.currentTime >= value.duration - 0.35));
     report(value.currentTime, value.duration, value.playing, isEnded);
   });
-  const skip = (player as any).addListener("lockScreenSkip", (value: { direction: string }) => { void serialize(()=>mediaSession.next(value.direction === "previous" ? -1 : 1)).catch(()=>{}); });
+  const skip = (player as any).addListener("lockScreenSkip", (value: { direction: string }) => { void mediaSession.next(value.direction === "previous" ? -1 : 1).catch(()=>{}); });
   try { await waitReady(() => player.isLoaded, () => player.currentStatus.playbackState === "error"); } catch (error) { subscription.remove(); skip.remove(); player.remove(); throw error; }
-  void serialize(async()=>{await assertWriteAvailable();await pushRecent(track);await noteListen(track);}).catch(()=>{});
-  return { object: player, play: () => { player.play(); }, committed: () => { try { player.setActiveForLockScreen(true, lockScreenMetadata(track), LOCK_SCREEN_OPTIONS); } catch {} }, pause: () => player.pause(), seek: seconds => player.seekTo(seconds), dispose: () => { subscription.remove(); skip.remove(); try { player.clearLockScreenControls(); } catch {} player.remove(); } };
+  void serialize(async()=>{await assertWriteAvailable();await pushRecent(track);}).catch(()=>{});
+  let disposed = false;
+  return {
+    object: player,
+    play: () => { player.play(); },
+    committed: () => {
+      try {
+        player.setActiveForLockScreen(true, lockScreenMetadata(track), LOCK_SCREEN_OPTIONS);
+      } catch {}
+      void resolveLockScreenArtwork(track).then(artworkUrl => {
+        if (disposed || !artworkUrl) return;
+        try { player.updateLockScreenMetadata(lockScreenMetadata(track, artworkUrl)); } catch {}
+      }).catch(() => {});
+    },
+    pause: () => player.pause(),
+    seek: seconds => player.seekTo(seconds),
+    dispose: () => {
+      disposed = true;
+      subscription.remove();
+      skip.remove();
+      try { player.clearLockScreenControls(); } catch {}
+      player.remove();
+    },
+  };
  },
 });
 async function waitReady(ready: () => boolean, failed: () => boolean) { const end = Date.now() + 15000; while (!ready()) { if (failed() || Date.now() > end) throw new Error("media_unavailable"); await new Promise(resolve => setTimeout(resolve, 50)); } }
