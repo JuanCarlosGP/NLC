@@ -62,10 +62,6 @@ export default function PodcastsScreen() {
     }, [ready, refresh]),
   );
 
-  useEffect(() => {
-    if (ready) void refresh();
-  }, [ready, refresh]);
-
   const episodeCount = useMemo(() => {
     if (tracks.length) return tracks.length;
     return albums.reduce((sum, album) => sum + (album.trackCount ?? 0), 0);

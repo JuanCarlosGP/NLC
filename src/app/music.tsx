@@ -72,10 +72,6 @@ export default function MusicScreen() {
     }, [ready, refresh]),
   );
 
-  useEffect(() => {
-    if (ready) void refresh();
-  }, [ready, refresh]);
-
   const trackCount = useMemo(() => {
     if (tracks.length) return tracks.length;
     return albums.reduce((sum, album) => sum + (album.trackCount ?? 0), 0);

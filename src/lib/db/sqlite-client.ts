@@ -37,7 +37,65 @@ async function execStatements(db: CatalogDb, sql: string): Promise<void> {
   }
 }
 
-async function boot(db: CatalogDb): Promise<CatalogDb> {
+const BUSY_RETRY_DELAYS = [60, 150, 300, 600, 1200];
+
+async function withBusyRetry<T>(fn: () => Promise<T>): Promise<T> {
+  for (let i = 0; ; i++) {
+    try {
+      return await fn();
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      if (i >= BUSY_RETRY_DELAYS.length || !/database is locked|SQLITE_BUSY/i.test(msg)) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, BUSY_RETRY_DELAYS[i]));
+    }
+  }
+}
+
+function wrapBusyRetry(rawDb: CatalogDb): CatalogDb {
+  let txDepth = 0;
+  const proxy: CatalogDb = new Proxy(rawDb, {
+    get(target, prop) {
+      if (
+        prop === "getFirstAsync" ||
+        prop === "getAllAsync" ||
+        prop === "runAsync" ||
+        prop === "execAsync"
+      ) {
+        const orig = Reflect.get(target, prop, target) as (...args: unknown[]) => Promise<unknown>;
+        return (...args: unknown[]) =>
+          txDepth > 0 || inBackendTransaction(proxy)
+            ? orig.apply(target, args)
+            : withBusyRetry(() => orig.apply(target, args));
+      }
+      if (prop === "withTransactionAsync") {
+        const orig = Reflect.get(target, prop, target) as (
+          task: () => Promise<void>,
+        ) => Promise<void>;
+        return (task: () => Promise<void>) => {
+          const runTx = async () => {
+            txDepth++;
+            try {
+              await orig.call(target, task);
+            } finally {
+              txDepth--;
+            }
+          };
+          return txDepth > 0 || inBackendTransaction(proxy)
+            ? runTx()
+            : withBusyRetry(runTx);
+        };
+      }
+      const value = Reflect.get(target, prop, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  return proxy;
+}
+
+async function boot(rawDb: CatalogDb): Promise<CatalogDb> {
+  const db = wrapBusyRetry(rawDb);
   // Set busy_timeout first so subsequent PRAGMAs/DDL wait on any concurrent headless connection.
   await db.getFirstAsync("PRAGMA busy_timeout = 15000");
   // These PRAGMAs return a row. execAsync NPEs on some Android SQLite builds.
@@ -116,7 +174,7 @@ export async function runInTransaction<T = void>(
 // A restore owns its connection so unrelated background writes cannot join its transaction.
 export async function openIsolatedHealthDb(): Promise<CatalogDb> {
   await getDb();
-  const db = await openDatabaseAsync(DB_NAME, { useNewConnection: true });
+  const db = wrapBusyRetry(await openDatabaseAsync(DB_NAME, { useNewConnection: true }));
   await db.getFirstAsync("PRAGMA busy_timeout = 15000");
   await db.getFirstAsync("PRAGMA foreign_keys = ON");
   return db;
