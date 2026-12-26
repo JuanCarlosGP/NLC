@@ -1,4 +1,13 @@
+import { Platform } from "react-native";
+import { webNative } from "@/lib/backend/native-module";
 import { remoteEnabled } from "@/lib/backend/profile";
+import { putWebDavBytes } from "@/lib/nas/webdav-source";
+import {
+  loadNasPassword,
+  loadNasSettings,
+  podcastSourceSettings,
+  videoSourceSettings,
+} from "@/lib/settings/storage.impl";
 import { getDownloadJob as remoteGetDownloadJob } from "./downloader";
 import {
   downloadBaseUrl,
@@ -86,10 +95,85 @@ async function downloaderFetch(
   }
 }
 
+type NativeYtDlpJob = DownloadJob & { filePath?: string | null };
+const apkUploads = new Map<string, Promise<void>>();
+
+function nativeYtDlp() {
+  if (Platform.OS !== "android") return null;
+  try {
+    const mod = webNative();
+    return mod.ytDlpStartDownload && mod.ytDlpGetJob ? mod : null;
+  } catch {
+    return null;
+  }
+}
+
+function shouldUseApk(settings: DownloadSettings): boolean {
+  return Boolean(nativeYtDlp()) && (settings.mode !== "nas" || !settings.host.trim());
+}
+
+async function uploadApkResult(job: NativeYtDlpJob): Promise<void> {
+  const filePath = job.filePath;
+  const filename = job.filename;
+  if (!filePath || !filename) return;
+  const mod = nativeYtDlp();
+  const [nas, password] = await Promise.all([loadNasSettings(), loadNasPassword()]);
+  if (nas.sourceKind === "webdav" && nas.host.trim()) {
+    const safeName = filename.replace(/[/\\]/g, "_");
+    const kind = job.resolvedKind ?? job.kind ?? "song";
+    const baseDir =
+      kind === "podcast"
+        ? podcastSourceSettings(nas).sharePath
+        : kind === "video"
+          ? `${videoSourceSettings(nas).sharePath.replace(/\/+$/, "")}/movies`
+          : `${nas.sharePath.replace(/\/+$/, "")}/Canciones`;
+    const dest = `${baseDir.replace(/\/+$/, "")}/${safeName}`;
+    const uri = filePath.startsWith("file://") ? filePath : `file://${filePath}`;
+    const response = await fetch(uri);
+    const bytes = await response.arrayBuffer();
+    const contentType = safeName.toLowerCase().endsWith(".mp4") ? "video/mp4" : "audio/mpeg";
+    await putWebDavBytes(nas, password, dest, bytes, contentType);
+  }
+  try {
+    await mod?.ytDlpCleanupJob?.(job.id);
+  } catch {
+    // Best-effort temp cleanup.
+  }
+}
+
+async function getApkDownloadJob(jobId: string): Promise<DownloadJob> {
+  const mod = nativeYtDlp();
+  if (!mod?.ytDlpGetJob) throw new Error("yt-dlp integrado no disponible en esta APK.");
+  const job = JSON.parse(await mod.ytDlpGetJob(jobId)) as NativeYtDlpJob;
+  if (job.status === "done" && job.filePath) {
+    let task = apkUploads.get(job.id);
+    if (!task) {
+      task = uploadApkResult(job).catch((err) => {
+        apkUploads.delete(job.id);
+        throw err;
+      });
+      apkUploads.set(job.id, task);
+    }
+    try {
+      await task;
+    } catch (err) {
+      return {
+        ...job,
+        status: "error",
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+  }
+  return job;
+}
+
 export async function checkDownloaderHealth(
   settings: DownloadSettings,
   token: string,
 ): Promise<DownloadHealth> {
+  if (shouldUseApk(settings)) {
+    return { ok: true, ytDlp: "apk-embedded" };
+  }
   const response = await downloaderFetch(settings, "/health", {
     method: "GET",
     headers: authHeaders(token),
@@ -109,17 +193,28 @@ export async function enqueueDownload(
   if (/open\.spotify\.com|spotify:/i.test(trimmed)) {
     throw new Error(t("feedback.spotifyNoDownload"));
   }
+  const mod = nativeYtDlp();
+  if (shouldUseApk(settings) && mod?.ytDlpStartDownload) {
+    return JSON.parse(await mod.ytDlpStartDownload(trimmed, kind, null)) as { id: string; status: DownloadJobStatus };
+  }
 
-  const response = await downloaderFetch(settings, "/download", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...authHeaders(token),
-    },
-    body: JSON.stringify({ url: trimmed, kind }),
-  });
-  if (!response.ok) throw new Error(await readError(response));
-  return (await response.json()) as { id: string; status: DownloadJobStatus };
+  try {
+    const response = await downloaderFetch(settings, "/download", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...authHeaders(token),
+      },
+      body: JSON.stringify({ url: trimmed, kind }),
+    });
+    if (!response.ok) throw new Error(await readError(response));
+    return (await response.json()) as { id: string; status: DownloadJobStatus };
+  } catch (err) {
+    if (mod?.ytDlpStartDownload) {
+      return JSON.parse(await mod.ytDlpStartDownload(trimmed, kind, null)) as { id: string; status: DownloadJobStatus };
+    }
+    throw err;
+  }
 }
 
 /** Download audio only, under a temp name. Does not apply the YouTube title or cover. */
@@ -202,16 +297,27 @@ export async function enqueueSearchDownload(
   durationMs?: number | null,
 ): Promise<EnqueuedJob> {
   const payload = searchDownloadPayload({ query, kind, durationMs });
-  const response = await downloaderFetch(settings, "/download", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...authHeaders(token),
-    },
-    body: JSON.stringify(payload),
-  });
-  if (!response.ok) throw new Error(await readError(response));
-  return (await response.json()) as EnqueuedJob;
+  const mod = nativeYtDlp();
+  if (shouldUseApk(settings) && mod?.ytDlpStartDownload) {
+    return JSON.parse(await mod.ytDlpStartDownload("", kind, payload.query)) as EnqueuedJob;
+  }
+  try {
+    const response = await downloaderFetch(settings, "/download", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...authHeaders(token),
+      },
+      body: JSON.stringify(payload),
+    });
+    if (!response.ok) throw new Error(await readError(response));
+    return (await response.json()) as EnqueuedJob;
+  } catch (err) {
+    if (mod?.ytDlpStartDownload) {
+      return JSON.parse(await mod.ytDlpStartDownload("", kind, payload.query)) as EnqueuedJob;
+    }
+    throw err;
+  }
 }
 
 /** Queue many searches on the NAS and return immediately. Jobs keep running if the app leaves. */
@@ -256,6 +362,9 @@ export async function getDownloadJob(
   token: string,
   jobId: string,
 ): Promise<DownloadJob> {
+  if (jobId.startsWith("apk-")) {
+    return getApkDownloadJob(jobId);
+  }
   const response = await downloaderFetch(settings, `/jobs/${encodeURIComponent(jobId)}`, {
     method: "GET",
     headers: authHeaders(token),
@@ -270,7 +379,22 @@ export async function listDownloadJobs(
   ids: string[],
 ): Promise<DownloadJob[]> {
   if (!ids.length) return [];
-  const unique = [...new Set(ids.filter(Boolean))];
+  const apkIds = ids.filter((id) => id.startsWith("apk-"));
+  const remoteIds = ids.filter((id) => !id.startsWith("apk-"));
+  const apkResults = await Promise.all(
+    apkIds.map(async (id) => {
+      try {
+        return await getApkDownloadJob(id);
+      } catch {
+        return null;
+      }
+    }),
+  );
+  const apkValid = apkResults.filter((j): j is DownloadJob => Boolean(j));
+  if (!remoteIds.length) {
+    return apkValid;
+  }
+  const unique = [...new Set(remoteIds.filter(Boolean))];
   const headers = authHeaders(token);
   const chunks: string[][] = [];
   for (let i = 0; i < unique.length; i += 80) {
@@ -297,7 +421,7 @@ export async function listDownloadJobs(
     useFallback = true;
     break;
   }
-  if (!useFallback) return collected;
+  if (!useFallback) return [...apkValid, ...collected];
   const jobs: DownloadJob[] = [];
   const sliceSize = 6;
   for (let i = 0; i < unique.length; i += sliceSize) {
@@ -315,7 +439,7 @@ export async function listDownloadJobs(
       if (job) jobs.push(job);
     }
   }
-  return jobs;
+  return [...apkValid, ...jobs];
 }
 
 export async function waitForDownloadJob(

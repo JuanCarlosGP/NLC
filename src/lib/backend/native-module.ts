@@ -13,6 +13,11 @@ type NativeWeb = {
  startWebChat(json: string): void;
  listAssistantAudio?(video: string, music: string): Promise<string>;
  moveAssistantAudio?(video: string, music: string, source: string, name: string): Promise<boolean>;
+ ytDlpStartDownload?(url: string, kind: string, query?: string | null): Promise<string>;
+ ytDlpGetJob?(id: string): Promise<string>;
+ ytDlpListJobs?(): Promise<string>;
+ ytDlpCleanupJob?(id: string): Promise<void>;
+ ytDlpUpdate?(): Promise<string>;
  startWebJob(id: string, action: string): void;
  inspectWebPhoto(id: string): Promise<{ width: number; height: number; mime: string; bytes: number }>;
  createEmptyWebTransfer(id:string,name:string):Promise<void>;

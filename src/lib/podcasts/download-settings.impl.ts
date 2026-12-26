@@ -4,13 +4,17 @@ import { deleteSecret, getSecret, setSecret } from "@/lib/settings/secret-store"
 const SETTINGS_KEY = "nlc.download.settings.v1";
 const TOKEN_KEY = "nlc.download.token";
 
+export type DownloadMode = "apk" | "nas";
+
 export type DownloadSettings = {
+  mode?: DownloadMode;
   host: string;
   port: string;
   enabled: boolean;
 };
 
 export const DEFAULT_DOWNLOAD_SETTINGS: DownloadSettings = {
+  mode: "apk",
   host: "192.168.1.106",
   port: "8091",
   enabled: true,

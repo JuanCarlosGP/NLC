@@ -7,13 +7,12 @@ import { Play } from "lucide-react-native";
 import { useFocusEffect } from "expo-router";
 import { CoverRail } from "@/components/home/cover-rail";
 import { LibraryTile } from "@/components/library/library-tile";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Cover } from "@/components/ui/cover";
 import { useTrackArtwork } from "@/hooks/use-cover-url";
 import { onBackendChange } from "@/lib/backend/remote";
 import { subscribeCatalog } from "@/lib/db/catalog";
 import { useI18n } from "@/lib/i18n/context";
-import { clearListenStats, loadListenRows, playableLibrary, savedMusic, subscribeListens } from "@/lib/library/listens";
+import { loadListenRows, playableLibrary, savedMusic, subscribeListens } from "@/lib/library/listens";
 import type { ListenMode, ListenRow } from "@/lib/library/listen-queue";
 import type { Track } from "@/lib/nas/types";
 import { usePlayer } from "@/lib/player/player-context";
@@ -68,8 +67,6 @@ export function MusicListens({ compact = false }: { compact?: boolean }) {
   const playError = usePlayError();
   const [tracks, setTracks] = useState<Track[]>([]);
   const [rows, setRows] = useState<ListenRow[]>([]);
-  const [confirmReset, setConfirmReset] = useState(false);
-  const [resetting, setResetting] = useState(false);
   const limit = compact ? 24 : 48;
 
   const refresh = useCallback(async () => {
@@ -114,18 +111,10 @@ export function MusicListens({ compact = false }: { compact?: boolean }) {
         <Text style={styles.error}>{playError === "phone" ? t("music.phoneUnavailable") : playError}</Text>
       ) : null}
       {ranked.plays ? (
-        <View style={styles.statsRow}>
-          <Text style={type.meta}>
-            {t(ranked.plays === 1 ? "music.statsPlaysOne" : "music.statsPlays", { count: ranked.plays })} ·{" "}
-            {t(ranked.heard === 1 ? "music.statsHeardOne" : "music.statsHeard", { count: ranked.heard })}
-          </Text>
-          <Pressable
-            onPress={() => setConfirmReset(true)}
-            style={({ pressed }) => ({ opacity: pressed ? 0.6 : 0.75 })}
-          >
-            <Text style={styles.resetLink}>{t("music.resetStats")}</Text>
-          </Pressable>
-        </View>
+        <Text style={type.meta}>
+          {t(ranked.plays === 1 ? "music.statsPlaysOne" : "music.statsPlays", { count: ranked.plays })} ·{" "}
+          {t(ranked.heard === 1 ? "music.statsHeardOne" : "music.statsHeard", { count: ranked.heard })}
+        </Text>
       ) : (
         <Text style={type.meta}>{t("music.statsEmpty")}</Text>
       )}
@@ -146,28 +135,6 @@ export function MusicListens({ compact = false }: { compact?: boolean }) {
           onPress={() => void playTracks(ranked.latest.map((item) => item.track), 0)}
         />
       ) : null}
-      <ConfirmDialog
-        open={confirmReset}
-        title={t("music.resetStatsTitle")}
-        message={t("music.resetStatsMessage")}
-        confirmLabel={t("music.resetStats")}
-        cancelLabel={t("common.cancel")}
-        destructive
-        busy={resetting}
-        onCancel={() => {
-          if (!resetting) setConfirmReset(false);
-        }}
-        onConfirm={() => {
-          setResetting(true);
-          void clearListenStats()
-            .then(() => refresh())
-            .catch(() => {})
-            .finally(() => {
-              setResetting(false);
-              setConfirmReset(false);
-            });
-        }}
-      />
     </View>
   );
 }
@@ -258,17 +225,6 @@ function LatestBanner({
 
 const styles = createStyles(() => ({
   wrap: { gap: 12 },
-  statsRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-  },
-  resetLink: {
-    fontFamily: fonts.sansMedium,
-    fontSize: 12,
-    color: colors.muted,
-  },
   error: { ...type.body, color: colors.danger },
   banner: {
     flexDirection: "row",

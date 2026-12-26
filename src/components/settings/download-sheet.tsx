@@ -145,9 +145,35 @@ function DownloadSheetBody({ download, zone }: { download: DownloadHook; zone?: 
           <View style={styles.card}>
             <View style={styles.switchRow}>
               <View style={styles.switchMeta}>
+                <Text style={styles.switchLabel}>
+                  {settings.mode === "nas" ? "Servidor NAS" : "En la APK (yt-dlp integrado)"}
+                </Text>
+                <Text style={styles.switchHint}>
+                  {settings.mode === "nas"
+                    ? `${settings.host}:${settings.port}`
+                    : "Descarga y convierte en el móvil y sube al NAS"}
+                </Text>
+              </View>
+              <Pressable
+                onPress={() =>
+                  setSettings({
+                    ...settings,
+                    enabled: true,
+                    mode: settings.mode === "nas" ? "apk" : "nas",
+                  })
+                }
+                style={({ pressed }) => [styles.btn, styles.btnGhost, { opacity: pressed ? 0.7 : 1 }]}
+              >
+                <Text style={styles.btnGhostText}>
+                  {settings.mode === "nas" ? "Usar APK" : "Usar NAS"}
+                </Text>
+              </Pressable>
+            </View>
+            <View style={styles.switchRow}>
+              <View style={styles.switchMeta}>
                 <Text style={styles.switchLabel}>{t("downloadSheet.enable")}</Text>
                 <Text style={styles.switchHint}>
-                  {settings.enabled ? `${settings.host}:${settings.port}` : t("common.off")}
+                  {settings.enabled ? (settings.mode === "nas" ? `${settings.host}:${settings.port}` : "APK") : t("common.off")}
                 </Text>
               </View>
               <Switch

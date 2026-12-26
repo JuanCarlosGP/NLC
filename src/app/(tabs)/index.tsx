@@ -56,7 +56,7 @@ function ExistingHomeScreen() {
   useThemeId();
   const router = useRouter();
   const { t } = useI18n();
-  const { recents, musicAlbums, podcastAlbums, loading, error, refresh } = useHome();
+  const { recents, musicAlbums, podcastAlbums, podcastTracks, loading, error, refresh } = useHome();
   const { playlists } = useSpotify();
   const { openPlaylistActions } = usePlaylistActions();
   const { playMode } = useLibraryPlayback();
@@ -74,13 +74,12 @@ function ExistingHomeScreen() {
     }, [refresh]),
   );
 
-  const scopedRecents = useMemo(
-    () =>
-      video
-        ? []
-        : recents.filter((track) => (podcast ? isPodcastTrack(track) : !isPodcastTrack(track))),
-    [podcast, recents, video],
-  );
+  const scopedRecents = useMemo(() => {
+    if (video) return [];
+    const list = recents.filter((track) => (podcast ? isPodcastTrack(track) : !isPodcastTrack(track)));
+    if (podcast && !list.length && podcastTracks.length) return podcastTracks;
+    return list;
+  }, [podcast, podcastTracks, recents, video]);
 
   const shortcuts = useMemo(() => {
     const items: {

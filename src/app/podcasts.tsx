@@ -2,12 +2,13 @@ import { useThemeId } from "@/lib/appearance/use-theme-id";
 import { createStyles } from "@/lib/appearance/density";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, View } from "react-native";
-import { Text } from "@/components/ui/themed-text";
+import { Text, TextInput } from "@/components/ui/themed-text";
 import { useFocusEffect, useRouter } from "expo-router";
-import { Mic } from "lucide-react-native";
+import { Download, Mic } from "lucide-react-native";
 import { AlbumRow } from "@/components/library/album-row";
 import { TrackRow } from "@/components/library/track-row";
 import { Screen } from "@/components/ui/screen";
+import { useDownloadSettings } from "@/hooks/use-download-settings";
 import { getAlbum, getAlbums, getTracks } from "@/lib/db/catalog";
 import { nasScanOk } from "@/lib/db/from-source";
 import { albumHref } from "@/lib/library/href";
@@ -15,6 +16,7 @@ import type { Album, Track } from "@/lib/nas/types";
 import { usePlayer } from "@/lib/player/player-context";
 import { useSettings } from "@/lib/settings/settings-context";
 import { useI18n } from "@/lib/i18n/context";
+import { triggerUiHaptic } from "@/lib/ui-haptics";
 import { colors, fonts, type } from "@/lib/theme";
 
 export default function PodcastsScreen() {
@@ -22,11 +24,13 @@ export default function PodcastsScreen() {
   const router = useRouter();
   const { t } = useI18n();
   const { source, ready, settings } = useSettings();
+  const download = useDownloadSettings();
   const { playTracks, current, shuffle, toggleShuffle } = usePlayer();
   const [albums, setAlbums] = useState<Album[]>([]);
   const [tracks, setTracks] = useState<Track[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [url, setUrl] = useState("");
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -61,6 +65,23 @@ export default function PodcastsScreen() {
     if (ready) void refresh();
   }, [ready, refresh]);
 
+  useEffect(() => {
+    if (download.job?.status === "done") {
+      void refresh();
+    }
+  }, [download.job?.status, refresh]);
+
+  async function onAddPodcast() {
+    if (!url.trim() || download.busy || !download.settings.enabled) return;
+    triggerUiHaptic();
+    try {
+      await download.enqueue(url.trim(), "podcast");
+      setUrl("");
+    } catch {
+      // feedback is already updated by download context
+    }
+  }
+
   const episodeCount = useMemo(() => {
     if (tracks.length) return tracks.length;
     return albums.reduce((sum, album) => sum + (album.trackCount ?? 0), 0);
@@ -86,6 +107,38 @@ export default function PodcastsScreen() {
       </View>
 
       {error ? <Text style={styles.error}>{error}</Text> : null}
+
+      <View style={styles.addBar}>
+        <TextInput
+          value={url}
+          onChangeText={setUrl}
+          placeholder="https://www.youtube.com/watch?v=…"
+          placeholderTextColor={colors.muted}
+          autoCapitalize="none"
+          autoCorrect={false}
+          editable={download.settings.enabled && !download.busy}
+          onSubmitEditing={() => void onAddPodcast()}
+          returnKeyType="go"
+          style={styles.addInput}
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t("downloadSheet.send")}
+          disabled={!download.settings.enabled || download.busy || !url.trim()}
+          onPress={() => void onAddPodcast()}
+          style={({ pressed }) => [
+            styles.addBtn,
+            { opacity: !download.settings.enabled || download.busy || !url.trim() ? 0.45 : pressed ? 0.8 : 1 },
+          ]}
+        >
+          <Download size={18} color={colors.accentText} strokeWidth={2} />
+        </Pressable>
+      </View>
+      {!download.settings.enabled ? (
+        <Text style={type.meta}>{t("downloadSheet.enable")}</Text>
+      ) : download.feedback ? (
+        <Text style={[type.meta, { color: download.feedback.color }]}>{download.feedback.text}</Text>
+      ) : null}
 
       {!loading && !albums.length && !tracks.length ? (
         <Text style={type.body}>
@@ -160,4 +213,29 @@ const styles = createStyles(() => ({
   solidText: { fontFamily: fonts.sansMedium, color: colors.accentText, fontSize: 14 },
   ghostText: { fontFamily: fonts.sansMedium, color: colors.ink, fontSize: 14 },
   error: { ...type.body, color: colors.danger },
+  addBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  addInput: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: colors.rule,
+    backgroundColor: colors.sheetRaised,
+    color: colors.ink,
+    fontFamily: fonts.sans,
+    fontSize: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 10,
+  },
+  addBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 10,
+    backgroundColor: colors.accent,
+    alignItems: "center",
+    justifyContent: "center",
+  },
 }));

@@ -69,6 +69,21 @@ class NlcLanBridgeModule : Module() {
     AsyncFunction("moveAssistantAudio") { video: String, music: String, source: String, name: String ->
       LocalMove.moveAssistantAudio(appContext.reactContext ?: error("storage"), video, music, source, name)
     }
+    AsyncFunction("ytDlpStartDownload") { url: String, kind: String, query: String? ->
+      LocalYtDlp.startDownload(appContext.reactContext ?: error("storage"), url, kind, query)
+    }
+    AsyncFunction("ytDlpGetJob") { id: String ->
+      LocalYtDlp.getJob(id)
+    }
+    AsyncFunction("ytDlpListJobs") {
+      LocalYtDlp.listJobs()
+    }
+    AsyncFunction("ytDlpCleanupJob") { id: String ->
+      LocalYtDlp.cleanupJob(id)
+    }
+    AsyncFunction("ytDlpUpdate") {
+      LocalYtDlp.update(appContext.reactContext ?: error("storage"))
+    }
     Function("startWebChat") { body: String ->
       require(body.length < 20000)
       val ctx = appContext.reactContext ?: error("storage")
