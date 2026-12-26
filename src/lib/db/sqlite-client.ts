@@ -37,12 +37,64 @@ async function execStatements(db: CatalogDb, sql: string): Promise<void> {
   }
 }
 
+const BUSY_RETRY_DELAYS = [50, 120, 250, 500, 1000];
+
+async function withBusyRetry<T>(fn: () => Promise<T>): Promise<T> {
+  for (let i = 0; ; i++) {
+    try {
+      return await fn();
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      if (i >= BUSY_RETRY_DELAYS.length || !/database is locked|SQLITE_BUSY/i.test(msg)) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, BUSY_RETRY_DELAYS[i]));
+    }
+  }
+}
+
+function attachBusyRetry(db: CatalogDb): CatalogDb {
+  const origGetFirst = db.getFirstAsync.bind(db);
+  const origGetAll = db.getAllAsync.bind(db);
+  const origRun = db.runAsync.bind(db);
+  const origExec = db.execAsync.bind(db);
+  const origTx = db.withTransactionAsync.bind(db);
+
+  let txDepth = 0;
+  const runOp = <T>(fn: () => Promise<T>): Promise<T> =>
+    txDepth > 0 || inBackendTransaction(db) ? fn() : withBusyRetry(fn);
+
+  db.getFirstAsync = ((...args: Parameters<CatalogDb["getFirstAsync"]>) =>
+    runOp(() => origGetFirst(...args))) as CatalogDb["getFirstAsync"];
+  db.getAllAsync = ((...args: Parameters<CatalogDb["getAllAsync"]>) =>
+    runOp(() => origGetAll(...args))) as CatalogDb["getAllAsync"];
+  db.runAsync = ((...args: Parameters<CatalogDb["runAsync"]>) =>
+    runOp(() => origRun(...args))) as CatalogDb["runAsync"];
+  db.execAsync = ((...args: Parameters<CatalogDb["execAsync"]>) =>
+    runOp(() => origExec(...args))) as CatalogDb["execAsync"];
+  db.withTransactionAsync = (async (task: () => Promise<void>) => {
+    const wrapped = async () => {
+      txDepth++;
+      try {
+        await origTx(task);
+      } finally {
+        txDepth--;
+      }
+    };
+    return txDepth > 0 || inBackendTransaction(db) ? wrapped() : withBusyRetry(wrapped);
+  }) as CatalogDb["withTransactionAsync"];
+
+  return db;
+}
+
 async function boot(db: CatalogDb): Promise<CatalogDb> {
+  attachBusyRetry(db);
+  // Set busy_timeout first so subsequent PRAGMAs/DDL wait on any concurrent headless connection.
+  await db.getFirstAsync("PRAGMA busy_timeout = 15000");
   // These PRAGMAs return a row. execAsync NPEs on some Android SQLite builds.
   // The OPFS VFS used by Expo's web worker supports rollback journals, not WAL.
   await db.getFirstAsync(Platform.OS === "web" ? "PRAGMA journal_mode = DELETE" : "PRAGMA journal_mode = WAL");
   await db.getFirstAsync("PRAGMA foreign_keys = ON");
-  await db.getFirstAsync("PRAGMA busy_timeout = 10000");
 
   let current: string | undefined;
   try {
@@ -115,8 +167,8 @@ export async function runInTransaction<T = void>(
 // A restore owns its connection so unrelated background writes cannot join its transaction.
 export async function openIsolatedHealthDb(): Promise<CatalogDb> {
   await getDb();
-  const db = await openDatabaseAsync(DB_NAME, { useNewConnection: true });
+  const db = attachBusyRetry(await openDatabaseAsync(DB_NAME, { useNewConnection: true }));
+  await db.getFirstAsync("PRAGMA busy_timeout = 15000");
   await db.getFirstAsync("PRAGMA foreign_keys = ON");
-  await db.execAsync("PRAGMA busy_timeout = 5000");
   return db;
 }
