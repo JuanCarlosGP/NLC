@@ -7,6 +7,7 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { Music2 } from "lucide-react-native";
 import { MusicListens } from "@/components/home/music-listens";
 import { AlbumRow } from "@/components/library/album-row";
+import { QuickDownloadBar } from "@/components/library/quick-download-bar";
 import { TrackRow } from "@/components/library/track-row";
 import { Screen } from "@/components/ui/screen";
 import { getAlbum, getAlbums } from "@/lib/db/catalog";
@@ -87,6 +88,8 @@ export default function MusicScreen() {
       </View>
 
       <MusicListens />
+
+      <QuickDownloadBar kind="song" onDone={refresh} />
 
       {error ? <Text style={styles.error}>{error}</Text> : null}
 

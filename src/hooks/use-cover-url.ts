@@ -38,12 +38,15 @@ export function useTrackArtwork(track?: {
 
   useEffect(() => {
     let cancelled = false;
+    const id3Fallback =
+      !track?.coverId && track?.id?.toLowerCase().endsWith(".mp3") ? track.id : null;
     if (podcast) {
-      if (!track?.coverId) {
+      const targetCoverId = track?.coverId || id3Fallback;
+      if (!targetCoverId) {
         setUri(null);
         return;
       }
-      void source.coverUrl(track.coverId).then((next) => {
+      void source.coverUrl(targetCoverId).then((next) => {
         if (!cancelled) setUri(next);
       });
       return () => {
@@ -56,11 +59,12 @@ export function useTrackArtwork(track?: {
       setUri(remote);
       return;
     }
-    if (!track?.coverId) {
+    const targetCoverId = track?.coverId || id3Fallback;
+    if (!targetCoverId) {
       setUri(null);
       return;
     }
-    void source.coverUrl(track.coverId).then((next) => {
+    void source.coverUrl(targetCoverId).then((next) => {
       if (!cancelled) setUri(next);
     });
     return () => {

@@ -19,6 +19,7 @@ import type {
 } from "@/lib/nas/types";
 import { replaceLibrary } from "@/lib/db/catalog.internal";
 import { createDavAuthSession } from "@/lib/nas/dav-auth";
+import { extractId3Cover } from "@/lib/nas/id3-cover";
 import {
   PROPFIND_BODY,
   buildIndex,
@@ -748,32 +749,85 @@ export function createWebDavSource(settings: NasSettings, password: string): Mus
 
     async coverUrl(id: string): Promise<string | null> {
       if (!id) return null;
-      const nasUrl = absolute(id);
-      const cached = nativeCoverCache.get(nasUrl);
+      const isId3 = id.startsWith("id3:") || id.toLowerCase().endsWith(".mp3");
+      const rawId = id.startsWith("id3:") ? id.slice(4) : id;
+      if (!rawId) return null;
+      const nasUrl = absolute(rawId);
+      const cacheKey = isId3 ? `id3:${nasUrl}` : nasUrl;
+      const cached = nativeCoverCache.get(cacheKey);
       if (cached) return cached;
 
-      const inFlight = inFlightCovers.get(nasUrl);
+      const inFlight = inFlightCovers.get(cacheKey);
       if (inFlight) return inFlight;
 
       const fetchPromise = (async () => {
+        if (isId3) {
+          try {
+            await coverLimiter.acquire();
+            let dest: string | null = null;
+            if (Platform.OS !== "web" && COVER_CACHE_DIR) {
+              const dir = await ensureCoverCacheDir();
+              if (dir) {
+                dest = `${dir}${coverCacheKey(cacheKey)}`;
+                const info = await FileSystem.getInfoAsync(dest);
+                if (info.exists && !info.isDirectory && (info.size ?? 0) > 0) {
+                  nativeCoverCache.set(cacheKey, dest);
+                  return dest;
+                }
+              }
+            }
+            const response = await davFetch(nasUrl, {
+              headers: { Range: "bytes=0-262143" },
+            });
+            if (!response.ok) return null;
+            const buffer = await response.arrayBuffer();
+            if (!buffer.byteLength) return null;
+            const cover = extractId3Cover(new Uint8Array(buffer));
+            if (!cover) return null;
+            const slice = cover.bytes.buffer.slice(
+              cover.bytes.byteOffset,
+              cover.bytes.byteOffset + cover.bytes.byteLength,
+            ) as ArrayBuffer;
+            const base64 = arrayBufferToBase64(slice);
+            if (dest) {
+              try {
+                await FileSystem.writeAsStringAsync(dest, base64, {
+                  encoding: FileSystem.EncodingType.Base64,
+                });
+                nativeCoverCache.set(cacheKey, dest);
+                return dest;
+              } catch {
+                // fall through to data URI
+              }
+            }
+            const uri = `data:${cover.mime};base64,${base64}`;
+            nativeCoverCache.set(cacheKey, uri);
+            return uri;
+          } catch {
+            return null;
+          } finally {
+            coverLimiter.release();
+          }
+        }
+
         // Native disk cache path (Android / iOS): avoids Base64 entirely
         if (Platform.OS !== "web" && COVER_CACHE_DIR) {
           try {
             await coverLimiter.acquire();
             const dir = await ensureCoverCacheDir();
             if (dir) {
-              const fileKey = coverCacheKey(id);
+              const fileKey = coverCacheKey(rawId);
               const dest = `${dir}${fileKey}`;
               const info = await FileSystem.getInfoAsync(dest);
               if (info.exists && !info.isDirectory && (info.size ?? 0) > 0) {
-                nativeCoverCache.set(nasUrl, dest);
+                nativeCoverCache.set(cacheKey, dest);
                 return dest;
               }
               const auth = session.authorization("GET", nasUrl);
               const headers: Record<string, string> = auth ? { Authorization: auth } : {};
               const res = await FileSystem.downloadAsync(nasUrl, dest, { headers });
               if (res.status >= 200 && res.status < 300) {
-                nativeCoverCache.set(nasUrl, dest);
+                nativeCoverCache.set(cacheKey, dest);
                 return dest;
               }
               await FileSystem.deleteAsync(dest, { idempotent: true }).catch(() => undefined);
@@ -795,7 +849,7 @@ export function createWebDavSource(settings: NasSettings, password: string): Mus
           const type = (response.headers.get("content-type") ?? "image/jpeg").split(";")[0]!.trim();
           if (!type.startsWith("image/")) return null;
           const uri = `data:${type};base64,${arrayBufferToBase64(bytes)}`;
-          nativeCoverCache.set(nasUrl, uri);
+          nativeCoverCache.set(cacheKey, uri);
           return uri;
         } catch {
           return null;
@@ -804,11 +858,11 @@ export function createWebDavSource(settings: NasSettings, password: string): Mus
         }
       })();
 
-      inFlightCovers.set(nasUrl, fetchPromise);
+      inFlightCovers.set(cacheKey, fetchPromise);
       try {
         return await fetchPromise;
       } finally {
-        inFlightCovers.delete(nasUrl);
+        inFlightCovers.delete(cacheKey);
       }
     },
 
