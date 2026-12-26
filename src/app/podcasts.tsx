@@ -29,11 +29,15 @@ export default function PodcastsScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const offlineOnly = !(await nasScanOk(source));
+  const refresh = useCallback(
+    async (forceRescan = false) => {
+      setLoading(true);
+      setError(null);
+      try {
+        if (forceRescan && source.refresh) {
+          await source.refresh().catch(() => {});
+        }
+        const offlineOnly = !(await nasScanOk(source));
       const podcasts = await getAlbums({ home: "podcast", offlineOnly });
       setAlbums(podcasts);
       if (podcasts.length === 1) {
@@ -88,7 +92,7 @@ export default function PodcastsScreen() {
 
       {error ? <Text style={styles.error}>{error}</Text> : null}
 
-      <QuickDownloadBar kind="podcast" onDone={refresh} />
+      <QuickDownloadBar kind="podcast" onDone={() => void refresh(true)} />
 
       {!loading && !albums.length && !tracks.length ? (
         <Text style={type.body}>

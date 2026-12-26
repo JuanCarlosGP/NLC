@@ -37,11 +37,15 @@ export default function MusicScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const offlineOnly = !(await nasScanOk(source));
+  const refresh = useCallback(
+    async (forceRescan = false) => {
+      setLoading(true);
+      setError(null);
+      try {
+        if (forceRescan && source.refresh) {
+          await source.refresh().catch(() => {});
+        }
+        const offlineOnly = !(await nasScanOk(source));
       const all = await getAlbums({ offlineOnly });
       const loose = all.filter(isLooseSongsAlbum);
       const music = all.filter((album) => !isPodcastAlbum(album) && !isLooseSongsAlbum(album));
@@ -106,7 +110,7 @@ export default function MusicScreen() {
 
       <MusicListens />
 
-      <QuickDownloadBar kind="song" onDone={refresh} />
+      <QuickDownloadBar kind="song" onDone={() => void refresh(true)} />
 
       {error ? <Text style={styles.error}>{error}</Text> : null}
 
