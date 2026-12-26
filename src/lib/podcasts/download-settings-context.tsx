@@ -125,7 +125,9 @@ export function DownloadSettingsProvider({ children }: { children: ReactNode }) 
       setFeedback(null);
       try {
         const created = await enqueueDownload(settings, token, url, kind);
-        void watchNasDownloads(settings, token, [created.id]);
+        if (!created.id.startsWith("apk-")) {
+          void watchNasDownloads(settings, token, [created.id]);
+        }
         let current = await getDownloadJob(settings, token, created.id);
         setJob(current);
         setFeedback({ text: jobStatusLabel(current.status), color: colors.inkSoft });

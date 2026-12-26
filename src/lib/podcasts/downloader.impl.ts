@@ -144,12 +144,29 @@ function shouldUseApk(settings: DownloadSettings): boolean {
   return Boolean(nativeYtDlp()) && (settings.mode !== "nas" || !settings.host.trim());
 }
 
+async function withDbLockRetry<T>(fn: () => Promise<T>): Promise<T> {
+  const delays = [150, 400, 800];
+  for (let i = 0; ; i++) {
+    try {
+      return await fn();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (i >= delays.length || !/database is locked|SQLITE_BUSY/i.test(msg)) {
+        throw err;
+      }
+      await new Promise((r) => setTimeout(r, delays[i]));
+    }
+  }
+}
+
 async function uploadApkResult(job: NativeYtDlpJob): Promise<void> {
   const filePath = job.filePath;
   const filename = job.filename;
   if (!filePath || !filename) return;
   const mod = nativeYtDlp();
-  const [nas, password] = await Promise.all([loadNasSettings(), loadNasPassword()]);
+  const [nas, password] = await withDbLockRetry(() =>
+    Promise.all([loadNasSettings(), loadNasPassword()]),
+  );
   if (nas.sourceKind === "webdav" && nas.host.trim()) {
     const safeName = filename.replace(/[/\\]/g, "_");
     const kind = job.resolvedKind ?? job.kind ?? "song";
